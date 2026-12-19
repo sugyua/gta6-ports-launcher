@@ -280,7 +280,12 @@ class BotaoPilula : Control {
       g.FillPath(pincel, caminho);
     }
     var cor = Enabled ? CorTexto : Tema.Suave;
-    TextRenderer.DrawText(g, Text, Font, r, cor,
+    Font fonteUso = Font;
+    var medida = TextRenderer.MeasureText(Text, Font);
+    if (medida.Width > Width - 24 && medida.Width > 0)
+      fonteUso = new Font(Font.FontFamily,
+        Math.Max(7f, Font.Size * (Width - 24) / medida.Width), Font.Style);
+    TextRenderer.DrawText(g, Text, fonteUso, r, cor,
       TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
   }
 }
@@ -303,7 +308,7 @@ class NavItem : Control {
     var g = e.Graphics;
     Tema.Suavizar(g);
     g.Clear(Parent != null ? Parent.BackColor : Tema.Sidebar);
-    float escala = Height / 48f;
+    float escala = Math.Max(0.9f, Math.Min(1.25f, Height / 48f));
     var r = new Rectangle(0, 0, Width - 1, Height - 1);
     if (Ativo || hover) {
       using (var caminho = Tema.Arredondado(r, (int)(6 * escala)))
@@ -342,37 +347,50 @@ class CardPort : Control {
   }
   protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); }
   protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); }
+  protected override void OnResize(EventArgs e) {
+    base.OnResize(e);
+    if (BotaoJogar == null) return;
+    float fs = Math.Max(0.95f, Math.Min(1.5f, Math.Min(Width / 316f, Height / 260f)));
+    int bw = (int)Math.Min(Width * 0.42, 118 * fs + 30);
+    int bh = (int)(42 * fs);
+    BotaoJogar.Size = new Size(bw, bh);
+    BotaoJogar.Location = new Point((int)(20 * fs), Height - bh - (int)(16 * fs));
+    BotaoJogar.Font = Tema.F(11 * fs, true);
+  }
   protected override void OnPaint(PaintEventArgs e) {
     var g = e.Graphics;
     Tema.Suavizar(g);
     g.Clear(Tema.Fundo);
-    float e2 = Math.Min(Width / 316f, Height / 260f);
+    float fs = Math.Max(0.95f, Math.Min(1.5f, Math.Min(Width / 316f, Height / 260f)));
+    int margem = (int)(20 * fs);
+    int arteH = (int)Math.Min(Height - 158 * fs, Math.Max(84 * fs, Height * 0.45));
     var r = new Rectangle(0, 0, Width - 1, Height - 1);
-    using (var caminho = Tema.Arredondado(r, (int)(10 * e2))) {
+    using (var caminho = Tema.Arredondado(r, (int)(10 * fs))) {
       using (var pincel = new SolidBrush(hover ? Tema.CartaoHover : Tema.Cartao))
         g.FillPath(pincel, caminho);
-      var arte = new Rectangle(0, 0, Width - 1, (int)(106 * e2));
+      var arte = new Rectangle(0, 0, Width - 1, arteH);
       g.SetClip(caminho);
       using (var pincel = new System.Drawing.Drawing2D.LinearGradientBrush(arte, Cor1, Cor2, 35f))
         g.FillRectangle(pincel, arte);
+      float sol = Math.Min(Width, arteH) * 0.34f;
       using (var pincel = new SolidBrush(Color.FromArgb(70, 255, 255, 255)))
-        g.FillEllipse(pincel, Width - 118 * e2, 14 * e2, 76 * e2, 76 * e2);
-      using (var caneta = new Pen(Color.FromArgb(60, 255, 255, 255), 2 * e2))
+        g.FillEllipse(pincel, Width - sol - 30 * fs, arteH * 0.16f, sol, sol);
+      using (var caneta = new Pen(Color.FromArgb(60, 255, 255, 255), 2 * fs))
         for (int i = 0; i < 4; i++)
-          g.DrawLine(caneta, 0, (78 + i * 11) * e2, Width, (62 + i * 11) * e2);
-      using (var fonte = new Font("Segoe UI", 54 * e2, FontStyle.Bold))
+          g.DrawLine(caneta, 0, arteH - (28 - i * 11) * fs, Width, arteH - (44 - i * 11) * fs);
+      using (var fonte = new Font("Segoe UI", 54 * fs, FontStyle.Bold))
       using (var pincel = new SolidBrush(Color.FromArgb(52, 255, 255, 255)))
-        g.DrawString("VI", fonte, pincel, 14 * e2, 8 * e2);
+        g.DrawString("VI", fonte, pincel, 14 * fs, 8 * fs);
       g.ResetClip();
       using (var caneta = new Pen(hover ? Tema.Dourado : Tema.Borda, hover ? 2 : 1))
         g.DrawPath(caneta, caminho);
     }
     if (!string.IsNullOrEmpty(Selo)) {
-      using (var fonte = Tema.F(8.5f * e2, true)) {
+      using (var fonte = Tema.F(8.5f * fs, true)) {
         var tam = g.MeasureString(Selo, fonte);
-        var rs = new RectangleF(Width - tam.Width - 28 * e2, 14 * e2,
-          tam.Width + 16 * e2, 22 * e2);
-        using (var caminho = Tema.Arredondado(Rectangle.Round(rs), (int)(11 * e2)))
+        var rs = new RectangleF(Width - tam.Width - 28 * fs, 14 * fs,
+          tam.Width + 16 * fs, 22 * fs);
+        using (var caminho = Tema.Arredondado(Rectangle.Round(rs), (int)(11 * fs)))
         using (var pincel = new SolidBrush(Color.FromArgb(190, 20, 18, 24)))
           g.FillPath(pincel, caminho);
         using (var pincel = new SolidBrush(Tema.Dourado))
@@ -383,14 +401,22 @@ class CardPort : Control {
         }
       }
     }
-    Texto(g, Nome, 17, true, Tema.Texto, 20, 112, 276, 34, e2, false);
+    int larguraTexto = Width - margem * 2;
+    int y = arteH + (int)(8 * fs);
+    Texto(g, Nome, 17, true, Tema.Texto, margem, y, larguraTexto, 34 * fs, fs, false);
+    y += (int)(36 * fs);
     Texto(g, "versão " + Versao + (string.IsNullOrEmpty(DataFps) ? "" : "  ·  medido em " + DataFps),
-      10, true, Tema.Dourado, 20, 146, 276, 22, e2, false);
-    Texto(g, Sub, 9.5f, false, Tema.Suave, 20, 168, 276, 20, e2, false);
+      10, true, Tema.Dourado, margem, y, larguraTexto, 22 * fs, fs, false);
+    y += (int)(24 * fs);
+    Texto(g, Sub, 9.5f, false, Tema.Suave, margem, y, larguraTexto, 20 * fs, fs, false);
+    y += (int)(22 * fs);
     if (!string.IsNullOrEmpty(AtualizadoTexto))
-      Texto(g, AtualizadoTexto, 9, false, Tema.Suave, 20, 188, 276, 20, e2, false);
-    if (!string.IsNullOrEmpty(FpsTexto))
-      Texto(g, FpsTexto, 10, true, Tema.Texto, 146, 220, 154, 26, e2, true);
+      Texto(g, AtualizadoTexto, 9, false, Tema.Suave, margem, y, larguraTexto, 20 * fs, fs, false);
+    if (!string.IsNullOrEmpty(FpsTexto)) {
+      int bw = BotaoJogar != null ? BotaoJogar.Width : 118;
+      Texto(g, FpsTexto, 10, true, Tema.Texto, margem + bw + 10,
+        Height - (int)(52 * fs), Width - margem - bw - 10, 26 * fs, fs, true);
+    }
   }
   static void Texto(Graphics g, string texto, float tamanho, bool negrito, Color cor,
       float x, float y, float largura, float altura, float escala, bool direita) {
@@ -402,7 +428,7 @@ class CardPort : Control {
       formato.Trimming = StringTrimming.EllipsisCharacter;
       formato.FormatFlags = StringFormatFlags.NoWrap;
       g.DrawString(texto, fonte, pincel,
-        new RectangleF(x * escala, y * escala, largura * escala, altura * escala), formato);
+        new RectangleF(x, y, largura, altura), formato);
     }
   }
 }
@@ -410,6 +436,8 @@ class CardPort : Control {
 class Launcher : Form {
   static readonly string[] Nomes = { "Clancy", "Bogdy", "VODKA-RDNA", "larp-amd", "VODKA (OG)", "larp-more-better" };
   CardPort[] cards = new CardPort[6];
+  Panel barraLateral, faixaTopo;
+  Label logoVi, rotuloGta;
   Panel[] paginas = new Panel[6];
   NavItem[] navs = new NavItem[6];
   TextBox logBox;
@@ -1620,41 +1648,310 @@ class Launcher : Form {
     }
   }
 
-  // layout desenhado em 1280x800; escala proporcional ao tamanho da janela
-  Dictionary<Control, Rectangle> limitesOriginais = new Dictionary<Control, Rectangle>();
+  // ---------- layout responsivo ----------
+  // Nada de ampliar o desenho de 1280x800 e centralizar: o conteudo
+  // ocupa a largura util da janela e a grade se reorganiza por tamanho.
   Dictionary<Control, float> fontesOriginais = new Dictionary<Control, float>();
-  void CapturarOriginais(Control pai) {
+  void CapturarFontes(Control pai) {
     foreach (Control c in pai.Controls) {
-      if (!limitesOriginais.ContainsKey(c)) {
-        limitesOriginais[c] = c.Bounds;
-        fontesOriginais[c] = c.Font.Size;
-      }
-      CapturarOriginais(c);
+      if (!fontesOriginais.ContainsKey(c)) fontesOriginais[c] = c.Font.Size;
+      CapturarFontes(c);
     }
   }
-  void AplicarEscala() {
-    CapturarOriginais(this);
-    float escala = Math.Min(ClientSize.Width / 1280f, ClientSize.Height / 800f);
-    if (escala <= 0) return;
-    int ox = (int)((ClientSize.Width - 1280 * escala) / 2);
-    int oy = (int)((ClientSize.Height - 800 * escala) / 2);
-    var mortos = new List<Control>();
+  static int Limitar(int v, int min, int max) { return Math.Max(min, Math.Min(max, v)); }
+  static List<Control> Filhos(Control pai) {
+    var lista = new List<Control>();
+    foreach (Control c in pai.Controls) lista.Add(c);
+    return lista;
+  }
+  void AplicarEscala() { LayoutResponsivo(); }
+  void LayoutResponsivo() {
+    if (barraLateral == null || paginas[0] == null || logBox == null) return;
+    if (ClientSize.Width < 400 || ClientSize.Height < 300) return;
+    CapturarFontes(this);
+    int W = ClientSize.Width, H = ClientSize.Height;
+    float fs = Math.Max(0.92f, Math.Min(1.18f, Math.Min(W / 1280f, H / 800f)));
     SuspendLayout();
-    foreach (var kv in limitesOriginais) {
-      Control c = kv.Key;
-      if (c.IsDisposed) { mortos.Add(c); continue; }
-      Rectangle o = kv.Value;
-      int x = (int)(o.X * escala), y = (int)(o.Y * escala);
-      if (c.Parent == this) { x += ox; y += oy; }
-      c.Bounds = new Rectangle(x, y,
-        Math.Max(1, (int)(o.Width * escala)), Math.Max(1, (int)(o.Height * escala)));
-      float tam = fontesOriginais[c] * escala;
-      if (Math.Abs(c.Font.Size - tam) > 0.1f)
-        c.Font = new Font(c.Font.FontFamily, tam, c.Font.Style);
+    try {
+      // fontes acompanham um pouco o tamanho, sem esticar texto
+      var mortos = new List<Control>();
+      foreach (var kv in fontesOriginais) {
+        Control c = kv.Key;
+        if (c.IsDisposed) { mortos.Add(c); continue; }
+        if (c is CardPort || c == logBox) continue;
+        float tam = kv.Value * fs;
+        if (Math.Abs(c.Font.Size - tam) > 0.1f)
+          c.Font = new Font(c.Font.FontFamily, tam, c.Font.Style);
+      }
+      foreach (Control c in mortos) fontesOriginais.Remove(c);
+
+      int sidebarW = Limitar((int)(W * 0.135), 208, 320);
+      int logH = Limitar((int)(H * 0.09), 58, 108);
+      int conteudoW = W - sidebarW;
+      int paginaH = H - 5 - logH;
+      barraLateral.Bounds = new Rectangle(0, 0, sidebarW, H);
+      faixaTopo.Bounds = new Rectangle(sidebarW, 0, conteudoW, 5);
+      logBox.Bounds = new Rectangle(sidebarW, H - logH, conteudoW, logH);
+      logBox.Font = new Font("Consolas", 9 * fs);
+      foreach (var pagina in paginas)
+        if (pagina != null) pagina.Bounds = new Rectangle(sidebarW, 5, conteudoW, paginaH);
+
+      // sidebar proporcional, rodape ancorado embaixo
+      var filhosBarra = Filhos(barraLateral);
+      logoVi.Location = new Point(24, 16);
+      logoVi.Size = new Size(sidebarW - 40, (int)(72 * fs));
+      int navY = (int)(162 * fs);
+      int navH = Limitar((int)(48 * fs), 44, 60);
+      for (int i = 0; i < 6; i++) {
+        navs[i].Bounds = new Rectangle(20, navY + i * (navH + 8), sidebarW - 40, navH);
+      }
+      if (rotuloGta != null) {
+        rotuloGta.Location = new Point(28, (int)(96 * fs));
+        rotuloGta.Size = new Size(sidebarW - 44, (int)(26 * fs));
+        rotuloGta.BringToFront();
+      }
+      foreach (Control c in filhosBarra) {
+        var l = c as Label;
+        if (l == null || l == logoVi) continue;
+        if (l.Text.StartsWith("RX 7800")) l.Location = new Point(28, H - (int)(84 * fs));
+        else if (l.Text.StartsWith("meta:")) l.Location = new Point(28, H - (int)(60 * fs));
+        else l.Location = new Point(28, l.Text.StartsWith("GTA 6") ? (int)(94 * fs) : (int)(118 * fs));
+        l.Width = sidebarW - 44;
+      }
+
+      int m = Limitar((int)(conteudoW * 0.028), 24, 52); // margem lateral
+      foreach (var pagina in paginas) if (pagina != null) {
+        pagina.AutoScroll = true;
+        var filhos = Filhos(pagina);
+        if (filhos.Count >= 2) {
+          filhos[0].Location = new Point(m, 24);
+          filhos[1].Location = new Point(m + 2, (int)(72 * fs));
+          filhos[1].Width = Math.Max(200, conteudoW - m * 2 - 320);
+        }
+      }
+      LayoutJogar(conteudoW, paginaH, m, fs);
+      LayoutGraficos(conteudoW, paginaH, m, fs);
+      LayoutLinhas(paginas[2], conteudoW, paginaH, m, fs, true);
+      LayoutSave(conteudoW, paginaH, m, fs);
+      LayoutLinhas(paginas[4], conteudoW, paginaH, m, fs, false);
+      LayoutMods(conteudoW, paginaH, m, fs);
+      AjustarRotulos(this, conteudoW);
+    } finally {
+      ResumeLayout();
+      Invalidate(true);
     }
-    foreach (Control c in mortos) { limitesOriginais.Remove(c); fontesOriginais.Remove(c); }
-    ResumeLayout();
-    Invalidate(true);
+  }
+  void AjustarRotulos(Control pai, int conteudoW) {
+    foreach (Control c in pai.Controls) {
+      var l = c as Label;
+      if (l != null && c.Parent != null && !l.Text.Contains("\n")) {
+        var medida = TextRenderer.MeasureText(l.Text, l.Font);
+        int maximo = c.Parent.ClientSize.Width - l.Left - 12;
+        if (maximo > 60) l.Width = Math.Min(medida.Width + 10, maximo);
+        l.Height = (int)(l.Font.Size * 2.1f) + 6;
+      }
+      AjustarRotulos(c, conteudoW);
+    }
+  }
+  void LayoutJogar(int conteudoW, int paginaH, int m, float fs) {
+    var p = paginas[0];
+    var filhos = Filhos(p);
+    int disponivel = conteudoW - m * 2;
+    var atualizarTodos = filhos[2];
+    atualizarTodos.Size = new Size(Limitar((int)(300 * fs), 260, 360), Limitar((int)(46 * fs), 42, 56));
+    atualizarTodos.Location = new Point(conteudoW - m - atualizarTodos.Width, 28);
+    int cols = disponivel >= 1750 ? 4 : disponivel >= 900 ? 3 : 2;
+    int gap = Limitar((int)(20 * fs), 16, 28);
+    int cardW = (disponivel - (cols - 1) * gap) / cols;
+    int linhas = (6 + cols - 1) / cols;
+    int topo = (int)(104 * fs);
+    int rodape = (int)(72 * fs);
+    int alturaUtil = paginaH - topo - rodape;
+    int cardH = (alturaUtil - (linhas - 1) * gap) / linhas;
+    cardH = Limitar(cardH, 238, 620);
+    int gradeH = linhas * cardH + (linhas - 1) * gap;
+    int y0 = topo + Math.Max(0, (alturaUtil - gradeH) / 3);
+    for (int i = 0; i < 6; i++) {
+      int col = i % cols, lin = i / cols;
+      int largura = cardW, x = m + col * (cardW + gap);
+      if (cols == 4 && lin == linhas - 1) {
+        // ultima fileira com 2 cards: cada um ocupa metade da largura
+        largura = (disponivel - gap) / 2;
+        x = m + (i - 4) * (largura + gap);
+      }
+      cards[i].Bounds = new Rectangle(x, y0 + lin * (cardH + gap), largura, cardH);
+    }
+    var fps = filhos[9];
+    fps.Size = new Size(Limitar((int)(260 * fs), 230, 320), Limitar((int)(42 * fs), 40, 52));
+    fps.Location = new Point(m, y0 + gradeH + (int)(18 * fs));
+    if (filhos.Count > 10)
+      filhos[10].Location = new Point(m + fps.Width + 20, fps.Top + (int)(12 * fs));
+    p.AutoScrollMinSize = new Size(0, fps.Bottom + 24);
+  }
+  void LayoutGraficos(int conteudoW, int paginaH, int m, float fs) {
+    var p = paginas[1];
+    int listaW = Limitar((int)(conteudoW * 0.17), 200, 300);
+    int y = (int)(108 * fs);
+    int itemH = Limitar((int)(44 * fs), 42, 56);
+    foreach (string port in Nomes) {
+      botoesPortGrafico[port].Bounds = new Rectangle(m, y, listaW, itemH);
+      y += itemH + 8;
+    }
+    int painelX = m + listaW + Limitar((int)(conteudoW * 0.025), 24, 56);
+    int painelW = conteudoW - painelX - m;
+    int painelH = Math.Max(300, paginaH - (int)(108 * fs) - (int)(84 * fs));
+    foreach (string port in Nomes) {
+      var painel = paineisGrafico[port];
+      painel.Bounds = new Rectangle(painelX, (int)(108 * fs), painelW, painelH);
+      painel.AutoScroll = true;
+      int rotuloW = Limitar((int)(painelW * 0.34), 220, 420);
+      int comboX = 28 + rotuloW;
+      int passoCampo = Limitar(painelH / Math.Max(1, camposPorPort[port].Count + 2), 42, 78);
+      int cy = 26;
+      foreach (Campo c in camposPorPort[port]) {
+        if (c.Combo != null) {
+          c.Combo.Bounds = new Rectangle(comboX, cy,
+            Math.Min(680, Math.Max(220, painelW - comboX - 32)), Limitar((int)(30 * fs), 28, 38));
+        }
+        cy += passoCampo;
+      }
+      // rotulos dos campos alinhados com os combos
+      int li = 0;
+      foreach (Control c in painel.Controls) {
+        var l = c as Label;
+        if (l == null) continue;
+        if (li < camposPorPort[port].Count) {
+          l.Location = new Point(30, 26 + li * passoCampo + 5);
+          l.Width = rotuloW - 8;
+          li++;
+        } else {
+          l.Location = new Point(30, cy + 8);
+          l.Width = painelW - 60;
+        }
+      }
+      painel.AutoScrollMinSize = new Size(0, cy + 60);
+    }
+    var filhos = Filhos(p);
+    var salvar = filhos[filhos.Count - 1];
+    salvar.Size = new Size(Limitar((int)(280 * fs), 250, 340), Limitar((int)(48 * fs), 44, 58));
+    salvar.Location = new Point(painelX, paginaH - salvar.Height - 22);
+    p.AutoScrollMinSize = new Size(0, salvar.Bottom + 20);
+  }
+  // Atualizacoes e Pastas: linhas ocupando a largura toda
+  void LayoutLinhas(Panel p, int conteudoW, int paginaH, int m, float fs, bool atualizacoes) {
+    if (p == null) return;
+    var filhos = Filhos(p);
+    var linhas = new List<Panel>();
+    foreach (Control c in filhos) if (c is Panel) linhas.Add((Panel)c);
+    int disponivel = conteudoW - m * 2;
+    int topo = (int)(104 * fs);
+    int rodape = (int)(88 * fs);
+    int alturaUtil = paginaH - topo - rodape;
+    int gap = 12;
+    int linhaH = (alturaUtil - (linhas.Count - 1) * gap) / Math.Max(1, linhas.Count);
+    linhaH = Limitar(linhaH, 56, 104);
+    int gradeH = linhas.Count * linhaH + (linhas.Count - 1) * gap;
+    int y0 = topo + Math.Max(0, (alturaUtil - gradeH) / 3);
+    for (int i = 0; i < linhas.Count; i++) {
+      var linha = linhas[i];
+      linha.Bounds = new Rectangle(m, y0 + i * (linhaH + gap), disponivel, linhaH);
+      var botoes = new List<BotaoPilula>();
+      var rotulos = new List<Label>();
+      foreach (Control c in linha.Controls) {
+        if (c is BotaoPilula) botoes.Add((BotaoPilula)c);
+        else if (c is Label) rotulos.Add((Label)c);
+      }
+      int direita = disponivel - 24;
+      foreach (var b in botoes) {
+        b.Height = Limitar((int)(42 * fs), 40, 52);
+        b.Top = (linhaH - b.Height) / 2;
+        b.Left = direita - b.Width;
+        direita = b.Left - 16;
+      }
+      if (atualizacoes) {
+        if (rotulos.Count > 0) rotulos[0].Location = new Point(26, (linhaH - rotulos[0].Height) / 2);
+        if (rotulos.Count > 1) rotulos[1].Location =
+          new Point(Limitar((int)(disponivel * 0.24), 240, 520), (linhaH - rotulos[1].Height) / 2);
+      } else {
+        if (rotulos.Count > 0) rotulos[0].Location = new Point(26, 8);
+        if (rotulos.Count > 1) {
+          rotulos[1].Location = new Point(26, linhaH - rotulos[1].Height - 8);
+          rotulos[1].Width = Math.Max(200, direita - 40);
+        }
+        if (rotulos.Count > 2) {
+          rotulos[2].Location = new Point(Math.Max(300, direita - 150), (linhaH - rotulos[2].Height) / 2);
+        }
+      }
+    }
+    // botao + nota no rodape da pagina
+    foreach (Control c in filhos) {
+      if (c is BotaoPilula) {
+        c.Size = new Size(c.Width, Limitar((int)(50 * fs), 46, 60));
+        c.Location = new Point(m, y0 + gradeH + 20);
+      } else if (c is Label && filhos.IndexOf(c) >= 2) {
+        var botoesPagina = filhos.FindAll(x => x is BotaoPilula);
+        int bx = botoesPagina.Count > 0 ? botoesPagina[0].Right + 24 : m;
+        c.Location = new Point(bx, y0 + gradeH + 36);
+        c.Width = Math.Max(200, conteudoW - bx - m);
+      }
+    }
+    p.AutoScrollMinSize = new Size(0, y0 + gradeH + 110);
+  }
+  void LayoutSave(int conteudoW, int paginaH, int m, float fs) {
+    var p = paginas[3];
+    var filhos = Filhos(p);
+    if (filhos.Count < 3) return;
+    var caixa = filhos[2];
+    int caixaH = Limitar((int)(paginaH * 0.42), 240, 460);
+    caixa.Bounds = new Rectangle(m, (int)(108 * fs), conteudoW - m * 2, caixaH);
+    foreach (Control c in caixa.Controls) {
+      if (c is BotaoPilula) {
+        c.Size = new Size(Limitar((int)(320 * fs), 290, 400), Limitar((int)(52 * fs), 48, 62));
+        c.Location = new Point(34, caixaH - c.Height - 34);
+      }
+    }
+    p.AutoScrollMinSize = new Size(0, caixa.Bottom + 30);
+  }
+  void LayoutMods(int conteudoW, int paginaH, int m, float fs) {
+    var p = paginas[5];
+    if (p == null || painelListaMods == null) return;
+    int listaW = Limitar((int)(conteudoW * 0.17), 200, 300);
+    int y = (int)(108 * fs);
+    int itemH = Limitar((int)(44 * fs), 42, 56);
+    foreach (string port in Nomes) {
+      if (!botoesPortMods.ContainsKey(port)) continue;
+      botoesPortMods[port].Bounds = new Rectangle(m, y, listaW, itemH);
+      y += itemH + 8;
+    }
+    int painelX = m + listaW + Limitar((int)(conteudoW * 0.025), 24, 56);
+    int painelW = conteudoW - painelX - m;
+    int painelH = Math.Max(280, paginaH - (int)(108 * fs) - (int)(84 * fs));
+    painelListaMods.Bounds = new Rectangle(painelX, (int)(108 * fs), painelW, painelH);
+    foreach (Control c in painelListaMods.Controls) {
+      var linha = c as Panel;
+      if (linha == null) continue;
+      linha.Width = Math.Max(320, painelW - 52);
+      linha.Height = 64;
+      var botoesLinha = new List<BotaoPilula>();
+      foreach (Control filho in linha.Controls)
+        if (filho is BotaoPilula) botoesLinha.Add((BotaoPilula)filho);
+      int direita = linha.Width - 20;
+      for (int bi = botoesLinha.Count - 1; bi >= 0; bi--) {
+        var b = botoesLinha[bi];
+        b.Top = 12;
+        b.Left = direita - b.Width;
+        direita = b.Left - 12;
+      }
+    }
+    var filhos = Filhos(p);
+    var botoes = filhos.FindAll(x => x is BotaoPilula);
+    int bx = painelX;
+    foreach (var b in botoes) {
+      b.Height = Limitar((int)(48 * fs), 44, 58);
+      b.Location = new Point(bx, paginaH - b.Height - 22);
+      bx += b.Width + 18;
+    }
+    p.AutoScrollMinSize = new Size(0, paginaH);
   }
   System.Windows.Forms.Timer relogioEscala;
   protected override void OnResize(EventArgs e) {
@@ -1680,7 +1977,7 @@ class Launcher : Form {
     FormBorderStyle = FormBorderStyle.Sizable;
     MaximizeBox = true;
     MinimizeBox = true;
-    MinimumSize = new Size(900, 560);
+    MinimumSize = new Size(860, 540);
     StartPosition = FormStartPosition.CenterScreen;
     BackColor = Tema.Fundo;
     AutoScaleMode = AutoScaleMode.None;
@@ -1691,11 +1988,13 @@ class Launcher : Form {
 
     // sidebar
     var sidebar = new Panel();
+    barraLateral = sidebar;
     sidebar.Location = new Point(0, 0);
     sidebar.Size = new Size(236, 800);
     sidebar.BackColor = Tema.Sidebar;
     Controls.Add(sidebar);
     var logo = new Label();
+    logoVi = logo;
     logo.Text = "VI";
     logo.Font = new Font("Segoe UI", 44, FontStyle.Bold);
     logo.ForeColor = Tema.Dourado;
@@ -1704,7 +2003,7 @@ class Launcher : Form {
     logo.AutoSize = false;
     logo.Size = new Size(140, 72);
     sidebar.Controls.Add(logo);
-    Rotulo(sidebar, "GTA 6 · PORTS", 28, 94, 10, true, Tema.Texto);
+    rotuloGta = Rotulo(sidebar, "GTA 6 · PORTS", 28, 94, 10, true, Tema.Texto);
     Rotulo(sidebar, "launcher do Marcio", 28, 118, 9.5f, false, Tema.Suave);
     string[] itens = { "Jogar", "Gráficos", "Atualizações", "Save", "Pastas", "Mods" };
     for (int i = 0; i < 6; i++) {
@@ -1720,6 +2019,7 @@ class Launcher : Form {
 
     // faixa rosa/roxa no topo do conteudo
     var faixa = new Panel();
+    faixaTopo = faixa;
     faixa.Location = new Point(236, 0);
     faixa.Size = new Size(1044, 5);
     faixa.BackColor = Tema.Rosa;
@@ -1752,12 +2052,26 @@ class Launcher : Form {
     relogioEscala.Interval = 120;
     relogioEscala.Tick += (s, e) => { relogioEscala.Stop(); AplicarEscala(); };
     // restaura tamanho/posicao da ultima vez
+    string[] argsTeste = Environment.GetCommandLineArgs();
+    bool tamanhoForcado = false;
+    foreach (string a in argsTeste) {
+      if (a.StartsWith("--tamanho=")) {
+        var mt = Regex.Match(a, @"(\d+)x(\d+)");
+        int tw, th;
+        if (mt.Success && int.TryParse(mt.Groups[1].Value, out tw) &&
+            int.TryParse(mt.Groups[2].Value, out th)) {
+          StartPosition = FormStartPosition.CenterScreen;
+          ClientSize = new Size(tw, th);
+          tamanhoForcado = true;
+        }
+      }
+    }
     try {
       string[] partes = Config.Janela.Split(',');
       if (partes.Length == 5) {
         var r = new Rectangle(int.Parse(partes[0]), int.Parse(partes[1]),
           int.Parse(partes[2]), int.Parse(partes[3]));
-        if (r.Width >= MinimumSize.Width && r.Height >= MinimumSize.Height &&
+        if (!tamanhoForcado && r.Width >= MinimumSize.Width && r.Height >= MinimumSize.Height &&
             Screen.FromRectangle(r).WorkingArea.IntersectsWith(r)) {
           StartPosition = FormStartPosition.Manual;
           Bounds = r;
@@ -1765,6 +2079,14 @@ class Launcher : Form {
         }
       }
     } catch { }
+    foreach (string a in argsTeste) {
+      if (a.StartsWith("--maximizado")) WindowState = FormWindowState.Maximized;
+      if (a.StartsWith("--pagina=")) {
+        var mp = Regex.Match(a, @"(\d+)");
+        int pg;
+        if (mp.Success && int.TryParse(mp.Groups[1].Value, out pg) && pg >= 0 && pg < 6) MostrarPagina(pg);
+      }
+    }
     AplicarEscala();
     MostrarFps();
     new Thread(VerificarAtualizacoes).Start();
@@ -1781,6 +2103,13 @@ class Launcher : Form {
       " · VODKA-RDNA " + VersaoVodka() + " · larp-amd " + VersaoLarp() +
       " · VODKA OG " + VersaoVodkaOg() + " · larp-more-better " + VersaoLmb());
   }
+  [System.Runtime.InteropServices.DllImport("user32.dll")]
+  static extern bool SetProcessDPIAware();
   [STAThread]
-  static void Main() { Application.EnableVisualStyles(); Application.Run(new Launcher()); }
+  static void Main() {
+    try { SetProcessDPIAware(); } catch { }
+    Application.EnableVisualStyles();
+    Application.SetCompatibleTextRenderingDefault(false);
+    Application.Run(new Launcher());
+  }
 }
