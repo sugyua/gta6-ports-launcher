@@ -1,1 +1,39 @@
-# gta6-ports-launcher
+# GTA 6 - Ports Launcher
+
+Launcher pessoal para abrir, configurar, atualizar e gerenciar os ports comunitários do GTA 6 no Windows, num lugar só. Tema escuro estilo Vice City, logo VI dourado.
+
+> Projeto pessoal, sem afiliação com a Rockstar. Não contém nenhum arquivo do jogo: você precisa ter a sua própria cópia.
+
+## Ports suportados
+
+- Clancy
+- VIctory Bogdy
+- VODKA-RDNA (AMD)
+- larp-amd
+- VODKA (OG)
+- larp-more-better
+
+## Funções
+
+- **Jogar**: cards dos 6 ports com versão, selo de ranking e FPS médio medido nos logs de cada port (mundo aberto), salvo na config do launcher e recalculado ao abrir e quando o jogo fecha. Um botão só por card, três estados: **Jogar** (instalado e atualizado), **Baixar** (não instalado: baixa da fonte oficial e instala na pasta certa) e **Atualizar** (instalado mas desatualizado).
+- **Atualizar todos os ports**: botão no canto superior direito da tela principal; verifica as fontes oficiais e atualiza em sequência, com backup, conferência de hash quando publicado e preservação de save, mods e configs.
+- **Gráficos**: ajustes por port direto nos arquivos de config dele, com backup antes de salvar e bloqueio com o jogo aberto.
+- **Atualizações**: versão instalada x mais nova nas fontes oficiais (GitHub/Forgejo dos próprios ports), sem abrir o navegador.
+- **Save**: sincroniza o save mais novo entre todos os ports e o save-mestre, com backup.
+- **Pastas**: marque onde fica a pasta do jogo e a pasta de cada port em qualquer PC (config própria `launcher-config.json` ao lado do exe). Botão **Verificar tudo** confere os arquivos essenciais e mostra OK/faltando. Trocar a pasta do jogo atualiza a referência nas configs dos ports, com backup.
+- **Mods**: listar, ligar/desligar (renomeando para `.off`), adicionar `.dll`/`.asi`, abrir a pasta e remover com confirmação. Ports sem loader de mods mostram aviso.
+
+O larp-amd não tem fonte oficial ativa, então o launcher não baixa nem atualiza ele automaticamente.
+
+## Como compilar
+
+Um arquivo C# só, .NET Framework 4, sem dependências:
+
+```bat
+C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /target:winexe /out:GTA6-Ports.exe ^
+  /reference:System.Windows.Forms.dll /reference:System.Drawing.dll ^
+  /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll ^
+  /win32icon:vi.ico Launcher.cs
+```
+
+Na primeira abertura, confira a aba **Pastas** e ajuste os caminhos do seu PC.
