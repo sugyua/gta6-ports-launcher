@@ -15,9 +15,11 @@ Launcher pessoal para abrir, configurar, atualizar e gerenciar os ports comunit�
 
 ## Funções
 
-- **Jogar**: cards dos 6 ports com versão, selo de ranking e FPS médio medido nos logs de cada port (mundo aberto), salvo na config do launcher e recalculado ao abrir e quando o jogo fecha. Um botão só por card, três estados: **Jogar** (instalado e atualizado), **Baixar** (não instalado: baixa da fonte oficial e instala na pasta certa) e **Atualizar** (instalado mas desatualizado).
-- **Atualizar todos os ports**: botão no canto superior direito da tela principal; verifica as fontes oficiais e atualiza em sequência, com backup, conferência de hash quando publicado e preservação de save, mods e configs.
-- **Gráficos**: ajustes por port direto nos arquivos de config dele, com backup antes de salvar e bloqueio com o jogo aberto.
+- **Jogar**: cards dos 6 ports com versão, data e horário da última atualização de cada port (da fonte oficial, salvo na config), selo de ranking e FPS médio medido nos logs de cada port (mundo aberto), salvo na config do launcher e recalculado ao abrir e quando o jogo fecha. Um botão só por card, três estados: **Jogar** (instalado e atualizado), **Baixar** (não instalado: baixa da fonte oficial e instala na pasta certa) e **Atualizar** (instalado mas desatualizado).
+- **Atualizar todos os ports**: botão no canto superior direito da tela principal; verifica as fontes oficiais e só baixa quem tem versão nova de verdade (quem já está na última é pulado; se todos estiverem atualizados, só avisa). Atualiza em sequência, com backup, conferência de hash quando publicado e preservação de save, mods e configs.
+- **Preparar shaders**: na aba Atualizações, botão por port que dispara o mecanismo oficial do próprio port (Bogdy `PREPARAR.cmd`; VODKA-RDNA, VODKA (OG) e larp-amd `prepare-shaders --pipelines`), com progresso em janela própria. Clancy e larp-more-better não têm esse modo: compilam na primeira abertura.
+- **Janela**: redimensionável e maximizável, layout escala proporcional; lembra tamanho, posição e estado maximizado.
+- **Gráficos**: ajustes por port direto nos arquivos de config dele, com backup antes de salvar e bloqueio com o jogo aberto. Inclui a versão do FSR onde o port tem seletor (Clancy `newest`, Bogdy e VODKA-RDNA até FSR 4, larp-amd FSR FG até 4.0); VODKA (OG) e larp-more-better usam a versão do runtime deles, sem seletor.
 - **Atualizações**: versão instalada x mais nova nas fontes oficiais (GitHub/Forgejo dos próprios ports), sem abrir o navegador.
 - **Save**: sincroniza o save mais novo entre todos os ports e o save-mestre, com backup.
 - **Pastas**: marque onde fica a pasta do jogo e a pasta de cada port em qualquer PC (config própria `launcher-config.json` ao lado do exe). Botão **Verificar tudo** confere os arquivos essenciais e mostra OK/faltando. Trocar a pasta do jogo atualiza a referência nas configs dos ports, com backup.
