@@ -35,6 +35,10 @@ static class Config {
       string txt = File.ReadAllText(Arquivo);
       foreach (Match mf in Regex.Matches(txt, "\"fps:([^\"]+)\"\\s*:\\s*\"([^\"]+)\""))
         FpsSalvo[mf.Groups[1].Value] = mf.Groups[2].Value;
+      foreach (Match mf in Regex.Matches(txt, "\"upd:([^\"]+)\"\\s*:\\s*\"([^\"]+)\""))
+        AtualizadoSalvo[mf.Groups[1].Value] = mf.Groups[2].Value;
+      var mj = Regex.Match(txt, "\"janela\"\\s*:\\s*\"([^\"]+)\"");
+      if (mj.Success) Janela = mj.Groups[1].Value;
       foreach (string chave in new List<string>(Pastas.Keys)) {
         var m = Regex.Match(txt, "\"" + Regex.Escape(chave) + "\"\\s*:\\s*\"([^\"]+)\"");
         if (m.Success) Pastas[chave] = m.Groups[1].Value.Replace("\\\\", "\\");
@@ -42,7 +46,12 @@ static class Config {
     } catch { }
   }
   public static Dictionary<string, string> FpsSalvo = new Dictionary<string, string>();
+  // "upd:<port>": "versao|yyyy-MM-dd HH:mm" (horario local da versao instalada)
+  public static Dictionary<string, string> AtualizadoSalvo = new Dictionary<string, string>();
+  public static string Janela = ""; // "x,y,largura,altura,maximizada(0/1)"
+  static readonly object Trava = new object();
   public static void Salvar() {
+    lock (Trava) {
     var sb = new StringBuilder();
     sb.AppendLine("{");
     int i = 0;
@@ -52,8 +61,12 @@ static class Config {
     }
     foreach (var kv in FpsSalvo)
       sb.AppendLine("  ,\"fps:" + kv.Key + "\": \"" + kv.Value + "\"");
+    foreach (var kv in AtualizadoSalvo)
+      sb.AppendLine("  ,\"upd:" + kv.Key + "\": \"" + kv.Value + "\"");
+    if (Janela != "") sb.AppendLine("  ,\"janela\": \"" + Janela + "\"");
     sb.AppendLine("}");
     File.WriteAllText(Arquivo, sb.ToString(), new UTF8Encoding(false));
+    }
   }
 }
 
@@ -289,26 +302,31 @@ class NavItem : Control {
   protected override void OnPaint(PaintEventArgs e) {
     var g = e.Graphics;
     Tema.Suavizar(g);
-    g.Clear(Tema.Sidebar);
+    g.Clear(Parent != null ? Parent.BackColor : Tema.Sidebar);
+    float escala = Height / 48f;
     var r = new Rectangle(0, 0, Width - 1, Height - 1);
     if (Ativo || hover) {
-      using (var caminho = Tema.Arredondado(r, 6))
+      using (var caminho = Tema.Arredondado(r, (int)(6 * escala)))
       using (var pincel = new SolidBrush(Ativo ? Color.FromArgb(44, 32, 64) : Color.FromArgb(30, 30, 42)))
         g.FillPath(pincel, caminho);
     }
     if (Ativo) {
       using (var pincel = new SolidBrush(Tema.Rosa))
-        g.FillRectangle(pincel, 0, 10, 4, Height - 20);
+        g.FillRectangle(pincel, 0, 10 * escala, 4 * escala, Height - 20 * escala);
     }
-    TextRenderer.DrawText(g, Text, Font, new Rectangle(22, 0, Width - 22, Height),
-      Ativo ? Tema.Texto : Tema.Suave,
-      TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+    using (var fonte = Tema.F(12 * escala, true))
+    using (var pincel = new SolidBrush(Ativo ? Tema.Texto : Tema.Suave))
+    using (var formato = new StringFormat()) {
+      formato.LineAlignment = StringAlignment.Center;
+      g.DrawString(Text, fonte, pincel,
+        new RectangleF(22 * escala, 0, Width - 22 * escala, Height), formato);
+    }
   }
 }
 
 // card de port com arte em gradiente
 class CardPort : Control {
-  public string Nome, Sub, Versao, Selo, FpsTexto, DataFps;
+  public string Nome, Sub, Versao, Selo, FpsTexto, DataFps, AtualizadoTexto;
   public Color Cor1, Cor2;
   public BotaoPilula BotaoJogar;
   bool hover;
@@ -319,7 +337,7 @@ class CardPort : Control {
     BotaoJogar = new BotaoPilula();
     BotaoJogar.Text = "▶  JOGAR";
     BotaoJogar.Size = new Size(118, 42);
-    BotaoJogar.Location = new Point(20, 206);
+    BotaoJogar.Location = new Point(20, 212);
     Controls.Add(BotaoJogar);
   }
   protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); }
@@ -328,51 +346,64 @@ class CardPort : Control {
     var g = e.Graphics;
     Tema.Suavizar(g);
     g.Clear(Tema.Fundo);
+    float e2 = Math.Min(Width / 316f, Height / 260f);
     var r = new Rectangle(0, 0, Width - 1, Height - 1);
-    using (var caminho = Tema.Arredondado(r, 10)) {
+    using (var caminho = Tema.Arredondado(r, (int)(10 * e2))) {
       using (var pincel = new SolidBrush(hover ? Tema.CartaoHover : Tema.Cartao))
         g.FillPath(pincel, caminho);
-      // faixa de arte no topo com gradiente da cor do port
-      var arte = new Rectangle(0, 0, Width - 1, 106);
+      var arte = new Rectangle(0, 0, Width - 1, (int)(106 * e2));
       g.SetClip(caminho);
       using (var pincel = new System.Drawing.Drawing2D.LinearGradientBrush(arte, Cor1, Cor2, 35f))
         g.FillRectangle(pincel, arte);
-      // sol de Vice City + linhas
       using (var pincel = new SolidBrush(Color.FromArgb(70, 255, 255, 255)))
-        g.FillEllipse(pincel, Width - 118, 14, 76, 76);
-      using (var caneta = new Pen(Color.FromArgb(60, 255, 255, 255), 2))
+        g.FillEllipse(pincel, Width - 118 * e2, 14 * e2, 76 * e2, 76 * e2);
+      using (var caneta = new Pen(Color.FromArgb(60, 255, 255, 255), 2 * e2))
         for (int i = 0; i < 4; i++)
-          g.DrawLine(caneta, 0, 78 + i * 11, Width, 62 + i * 11);
-      // VI gigante translucido
-      using (var fonte = new Font("Segoe UI", 54, FontStyle.Bold))
+          g.DrawLine(caneta, 0, (78 + i * 11) * e2, Width, (62 + i * 11) * e2);
+      using (var fonte = new Font("Segoe UI", 54 * e2, FontStyle.Bold))
       using (var pincel = new SolidBrush(Color.FromArgb(52, 255, 255, 255)))
-        g.DrawString("VI", fonte, pincel, 14, 8);
+        g.DrawString("VI", fonte, pincel, 14 * e2, 8 * e2);
       g.ResetClip();
       using (var caneta = new Pen(hover ? Tema.Dourado : Tema.Borda, hover ? 2 : 1))
         g.DrawPath(caneta, caminho);
     }
-    // selo
     if (!string.IsNullOrEmpty(Selo)) {
-      using (var fonte = Tema.F(8.5f, true)) {
-        var tam = TextRenderer.MeasureText(Selo, fonte);
-        var rs = new Rectangle(Width - tam.Width - 28, 14, tam.Width + 16, 22);
-        using (var caminho = Tema.Arredondado(rs, 11))
+      using (var fonte = Tema.F(8.5f * e2, true)) {
+        var tam = g.MeasureString(Selo, fonte);
+        var rs = new RectangleF(Width - tam.Width - 28 * e2, 14 * e2,
+          tam.Width + 16 * e2, 22 * e2);
+        using (var caminho = Tema.Arredondado(Rectangle.Round(rs), (int)(11 * e2)))
         using (var pincel = new SolidBrush(Color.FromArgb(190, 20, 18, 24)))
           g.FillPath(pincel, caminho);
-        TextRenderer.DrawText(g, Selo, fonte, rs, Tema.Dourado,
-          TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        using (var pincel = new SolidBrush(Tema.Dourado))
+        using (var formato = new StringFormat()) {
+          formato.Alignment = StringAlignment.Center;
+          formato.LineAlignment = StringAlignment.Center;
+          g.DrawString(Selo, fonte, pincel, rs, formato);
+        }
       }
     }
-    TextRenderer.DrawText(g, Nome, Tema.F(17, true), new Rectangle(20, 114, Width - 40, 36),
-      Tema.Texto, TextFormatFlags.Left);
-    TextRenderer.DrawText(g, "versão " + Versao + (string.IsNullOrEmpty(DataFps) ? "" : "  ·  medido em " + DataFps), Tema.F(10, true),
-      new Rectangle(20, 150, Width - 40, 26), Tema.Dourado, TextFormatFlags.Left);
-    TextRenderer.DrawText(g, Sub, Tema.F(9.5f, false),
-      new Rectangle(20, 176, Width - 40, 26), Tema.Suave, TextFormatFlags.Left);
+    Texto(g, Nome, 17, true, Tema.Texto, 20, 112, 276, 34, e2, false);
+    Texto(g, "versão " + Versao + (string.IsNullOrEmpty(DataFps) ? "" : "  ·  medido em " + DataFps),
+      10, true, Tema.Dourado, 20, 146, 276, 22, e2, false);
+    Texto(g, Sub, 9.5f, false, Tema.Suave, 20, 168, 276, 20, e2, false);
+    if (!string.IsNullOrEmpty(AtualizadoTexto))
+      Texto(g, AtualizadoTexto, 9, false, Tema.Suave, 20, 188, 276, 20, e2, false);
     if (!string.IsNullOrEmpty(FpsTexto))
-      TextRenderer.DrawText(g, FpsTexto, Tema.F(10, true),
-        new Rectangle(146, 214, 154, 26), Tema.Texto,
-        TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
+      Texto(g, FpsTexto, 10, true, Tema.Texto, 146, 220, 154, 26, e2, true);
+  }
+  static void Texto(Graphics g, string texto, float tamanho, bool negrito, Color cor,
+      float x, float y, float largura, float altura, float escala, bool direita) {
+    using (var fonte = Tema.F(tamanho * escala, negrito))
+    using (var pincel = new SolidBrush(cor))
+    using (var formato = new StringFormat()) {
+      formato.LineAlignment = StringAlignment.Center;
+      if (direita) formato.Alignment = StringAlignment.Far;
+      formato.Trimming = StringTrimming.EllipsisCharacter;
+      formato.FormatFlags = StringFormatFlags.NoWrap;
+      g.DrawString(texto, fonte, pincel,
+        new RectangleF(x * escala, y * escala, largura * escala, altura * escala), formato);
+    }
   }
 }
 
@@ -477,6 +508,58 @@ class Launcher : Form {
     }
   }
 
+  // data/hora da ultima atualizacao de cada port (card da tela Jogar)
+  static string FormatarAtualizado(string salvo) {
+    // salvo = "versao|yyyy-MM-dd HH:mm"
+    string[] partes = salvo.Split('|');
+    DateTime quando;
+    if (partes.Length == 2 && DateTime.TryParseExact(partes[1], "yyyy-MM-dd HH:mm",
+        System.Globalization.CultureInfo.InvariantCulture,
+        System.Globalization.DateTimeStyles.None, out quando))
+      return "Atualizado em " + quando.ToString("dd/MM/yyyy") + " às " + quando.ToString("HH:mm");
+    return "data da atualização: desconhecida";
+  }
+  // "2.7" e "2.7.0" sao a mesma versao
+  static bool MesmaVersao(string a, string b) {
+    if (a == b) return true;
+    string[] pa = a.Split('.'), pb = b.Split('.');
+    int n = Math.Max(pa.Length, pb.Length);
+    for (int i = 0; i < n; i++) {
+      string x = i < pa.Length ? pa[i] : "0";
+      string y = i < pb.Length ? pb[i] : "0";
+      int xi, yi;
+      if (int.TryParse(x, out xi) && int.TryParse(y, out yi)) { if (xi != yi) return false; }
+      else if (x != y) return false;
+    }
+    return true;
+  }
+  static string SalvoAtualizado(string nome, string versaoInstalada) {
+    string salvo;
+    if (Config.AtualizadoSalvo.TryGetValue(nome, out salvo) &&
+        MesmaVersao(salvo.Split('|')[0], versaoInstalada)) return salvo;
+    return null;
+  }
+  void RegistrarAtualizado(string nome, string versao, string dataIsoFonte) {
+    DateTime quando = DateTime.Now;
+    DateTime daFonte;
+    if (!string.IsNullOrEmpty(dataIsoFonte) && DateTime.TryParse(dataIsoFonte,
+        System.Globalization.CultureInfo.InvariantCulture,
+        System.Globalization.DateTimeStyles.AdjustToUniversal, out daFonte))
+      quando = daFonte.ToLocalTime();
+    try {
+      Config.AtualizadoSalvo[nome] = versao + "|" + quando.ToString("yyyy-MM-dd HH:mm");
+      Config.Salvar();
+    } catch { }
+  }
+  void MostrarAtualizadoNoCard(string nome, string versaoInstalada) {
+    int indice = Array.IndexOf(Nomes, nome);
+    if (indice < 0 || cards[indice] == null) return;
+    string salvo = SalvoAtualizado(nome, versaoInstalada);
+    cards[indice].AtualizadoTexto = salvo != null ? FormatarAtualizado(salvo)
+      : "data da atualização: desconhecida";
+    cards[indice].Invalidate();
+  }
+
   // ---------- pagina Jogar ----------
   Panel PaginaJogar() {
     var p = new Panel();
@@ -526,11 +609,26 @@ class Launcher : Form {
       card.Cor2 = cores[i, 1];
       card.Location = new Point(36 + (i % 3) * 336, 100 + (i / 3) * 276);
       string nomePort = Nomes[i];
+      int indicePort = i;
       string faltandoCard;
       bool instalado = PastaOk(nomePort, out faltandoCard);
+      if (!instalado) card.AtualizadoTexto = "não instalado ainda";
+      else {
+        string salvo = SalvoAtualizado(nomePort, versoes[i]);
+        if (salvo != null) card.AtualizadoTexto = FormatarAtualizado(salvo);
+        else if (nomePort == "larp-amd") {
+          // sem fonte oficial: data local da instalacao (BUILD.txt)
+          string build = Caminhos.LarpDir + @"\BUILD.txt";
+          DateTime quando = File.Exists(build) ? File.GetLastWriteTime(build)
+            : Directory.GetLastWriteTime(Caminhos.LarpDir);
+          Config.AtualizadoSalvo[nomePort] = versoes[i] + "|" + quando.ToString("yyyy-MM-dd HH:mm");
+          try { Config.Salvar(); } catch { }
+          card.AtualizadoTexto = FormatarAtualizado(Config.AtualizadoSalvo[nomePort]);
+        } else card.AtualizadoTexto = "verificando data da atualização...";
+      }
       if (instalado) {
         card.BotaoJogar.Text = "▶  JOGAR";
-        card.BotaoJogar.AoClicar = () => cliques[i](null, EventArgs.Empty);
+        card.BotaoJogar.AoClicar = () => cliques[indicePort](null, EventArgs.Empty);
       } else if (nomePort == "larp-amd") {
         card.BotaoJogar.Text = "Sem fonte oficial";
         card.BotaoJogar.CorFundo = Color.FromArgb(60, 60, 74);
@@ -605,6 +703,7 @@ class Launcher : Form {
       lista.Add(new Campo("Console", Caminhos.ClancyIni, "console", new[] { "series-s", "series-x" }));
       lista.Add(new Campo("Resolucao", Caminhos.ClancyIni, "resolution", resolucoes));
       lista.Add(new Campo("Limite de FPS", Caminhos.ClancyIni, "frame_rate", new[] { "30", "60", "120", "165" }));
+      lista.Add(new Campo("Versao do FSR", Caminhos.ClancyIni, "fsr_version", new[] { "newest" }));
       lista.Add(new Campo("Upscaler FSR", Caminhos.ClancyIni, "upscaler",
         new[] { "fsr native", "fsr ultra quality", "fsr quality", "fsr balanced", "fsr performance", "fsr ultra performance" }));
       lista.Add(new Campo("Geracao de quadros", Caminhos.ClancyIni, "frame_generation", new[] { "off", "fsr 2x" }));
@@ -619,6 +718,7 @@ class Launcher : Form {
         new[] { "1920x1080", "2560x1440", "3440x1440", "3840x2160" }));
       lista.Add(new Campo("Limite de FPS", Caminhos.BogdySettings, "frame_rate", new[] { "default", "30", "40", "60", "120" }));
       lista.Add(new Campo("Upscaler", Caminhos.BogdySettings, "upscaler", new[] { "default", "off", "fsr" }));
+      lista.Add(new Campo("Versao do FSR", Caminhos.BogdySettings, "fsr_version", new[] { "default", "3.1", "4" }));
       lista.Add(new Campo("Modo do upscaler", Caminhos.BogdySettings, "upscaler_mode",
         new[] { "default", "ultra quality", "quality", "balanced", "performance", "ultra performance" }));
       lista.Add(new Campo("Geracao de quadros", Caminhos.BogdySettings, "frame_generation",
@@ -636,8 +736,9 @@ class Launcher : Form {
       lista.Add(new Campo("Resolucao", Caminhos.VodkaJson, "resolution", resolucoes) { Json = true });
       lista.Add(new Campo("Ultrawide", Caminhos.VodkaJson, "ultrawide", new[] { "true", "false" }) { Json = true, JsonBool = true });
       lista.Add(new Campo("VSync", Caminhos.VodkaJson, "vsync", new[] { "true", "false" }) { Json = true, JsonBool = true });
-      lista.Add(new Campo("Upscaler", Caminhos.VodkaSettings, "upscaler", new[] { "xess", "fsr" }));
-      lista.Add(new Campo("Gerador (FSR/XeSS)", Caminhos.VodkaSettings, "frame_generator", new[] { "xess", "fsr" }));
+      lista.Add(new Campo("Upscaler", Caminhos.VodkaSettings, "upscaler", new[] { "fsr", "xess" }));
+      lista.Add(new Campo("Versao do FSR", Caminhos.VodkaSettings, "fsr_version", new[] { "4", "3.1" }));
+      lista.Add(new Campo("Gerador (FSR/XeSS)", Caminhos.VodkaSettings, "frame_generator", new[] { "fsr", "xess" }));
       lista.Add(new Campo("Geracao de quadros", Caminhos.VodkaSettings, "frame_generation", new[] { "off", "2x" }));
       lista.Add(new Campo("Pedestres", Caminhos.VodkaSettings, "crowd_density", densidades));
       lista.Add(new Campo("Transito", Caminhos.VodkaSettings, "traffic_density", densidades));
@@ -648,8 +749,8 @@ class Launcher : Form {
         new[] { "default", "1920x1080", "2560x1440", "3440x1440" }) { Json = true });
       lista.Add(new Campo("Ultrawide", Caminhos.VodkaOgJson, "ultrawide", new[] { "true", "false" }) { Json = true, JsonBool = true });
       lista.Add(new Campo("VSync", Caminhos.VodkaOgJson, "vsync", new[] { "true", "false" }) { Json = true, JsonBool = true });
-      lista.Add(new Campo("Upscaler", Caminhos.VodkaOgSettings, "upscaler", new[] { "xess", "fsr" }));
-      lista.Add(new Campo("Gerador (FSR/XeSS)", Caminhos.VodkaOgSettings, "frame_generator", new[] { "xess", "fsr" }));
+      lista.Add(new Campo("Upscaler", Caminhos.VodkaOgSettings, "upscaler", new[] { "fsr", "xess" }));
+      lista.Add(new Campo("Gerador (FSR/XeSS)", Caminhos.VodkaOgSettings, "frame_generator", new[] { "fsr", "xess" }));
       lista.Add(new Campo("Geracao de quadros", Caminhos.VodkaOgSettings, "frame_generation", new[] { "off", "2x" }));
       lista.Add(new Campo("Pedestres", Caminhos.VodkaOgSettings, "crowd_density", densidades));
       lista.Add(new Campo("Transito", Caminhos.VodkaOgSettings, "traffic_density", densidades));
@@ -717,7 +818,10 @@ class Launcher : Form {
         cy += 42;
       }
       if (port == "larp-amd")
-        Rotulo(painel, "Upscaler e geração de quadros ficam no menu F10 dentro do jogo.",
+        Rotulo(painel, "Upscaler e geração de quadros ficam no menu F10 dentro do jogo (escolha FSR lá).",
+          28, cy + 8, 9.5f, false, Tema.Suave);
+      if (port == "VODKA (OG)" || port == "larp-more-better")
+        Rotulo(painel, "FSR: este port não tem seletor de versão; usa a do runtime dele (a mais nova que ele traz).",
           28, cy + 8, 9.5f, false, Tema.Suave);
     }
     var salvar = new BotaoPilula();
@@ -761,7 +865,7 @@ class Launcher : Form {
       linha.BackColor = Tema.Cartao;
       p.Controls.Add(linha);
       Rotulo(linha, nome, 24, 18, 13, true, Tema.Texto);
-      rotuloUpdate[nome] = Rotulo(linha, "instalada: " + versoes[i], 300, 21, 11, false, Tema.Suave);
+      rotuloUpdate[nome] = Rotulo(linha, "instalada: " + versoes[i], 262, 21, 11, false, Tema.Suave);
       var b = new BotaoPilula();
       b.Text = "Atualizar";
       b.Size = new Size(150, 42);
@@ -770,6 +874,22 @@ class Launcher : Form {
       b.Click += (s, e) => AtualizarPort(nome);
       linha.Controls.Add(b);
       botaoUpdate[nome] = b;
+      var bs = new BotaoPilula();
+      bs.Size = new Size(210, 42);
+      bs.Location = new Point(572, 11);
+      if (nome == "Clancy" || nome == "larp-more-better") {
+        bs.Text = "Shaders na 1ª abertura";
+        bs.CorFundo = Color.FromArgb(60, 60, 74);
+        bs.AoClicar = () => MessageBox.Show(
+          "O " + nome + " não tem um modo oficial de preparar os shaders antes de jogar.\r\n" +
+          "Ele compila na primeira abertura de cada versão (demora, uma vez só) e depois abre rápido.",
+          "GTA 6 - Ports");
+      } else {
+        bs.Text = "Preparar shaders";
+        bs.CorFundo = Tema.Roxo;
+        bs.AoClicar = () => PrepararShaders(nome);
+      }
+      linha.Controls.Add(bs);
     }
     var verificar = new BotaoPilula();
     verificar.Text = "Verificar atualizações";
@@ -782,10 +902,11 @@ class Launcher : Form {
     return p;
   }
 
-    // devolve {versao, urlZip, urlHash} da release mais nova
+    // devolve {versao, urlZip, urlHash, publicadoEmIso} da release mais nova
   string[] ReleaseGithub(string repo, string padraoZip) {
     string json = Util.BaixarTexto("https://api.github.com/repos/" + repo + "/releases/latest");
     string tag = Regex.Match(json, "\"tag_name\"\\s*:\\s*\"([^\"]+)\"").Groups[1].Value;
+    string publicado = Regex.Match(json, "\"published_at\"\\s*:\\s*\"([^\"]+)\"").Groups[1].Value;
     string zip = "", hash = "";
     foreach (Match m in Regex.Matches(json, "\"browser_download_url\"\\s*:\\s*\"([^\"]+)\"")) {
       string url = m.Groups[1].Value;
@@ -793,7 +914,7 @@ class Launcher : Form {
       if (Regex.IsMatch(nome, padraoZip)) zip = url;
       if (nome.EndsWith(".sha256") || nome == "SHA256SUMS.txt") hash = url;
     }
-    return new[] { tag.TrimStart('v'), zip, hash };
+    return new[] { tag.TrimStart('v'), zip, hash, publicado };
   }
   string[] ReleaseBogdy() {
     string json = Util.BaixarTexto(
@@ -812,14 +933,16 @@ class Launcher : Form {
         if (url.EndsWith("SHA256SUMS.txt")) hash = url;
       }
       partes.Sort();
-      return new[] { tag.TrimStart('v'), string.Join("|", partes.ToArray()), hash };
+      string publicado = Regex.Match(trecho, "\"published_at\"\\s*:\\s*\"([^\"]+)\"").Groups[1].Value;
+      return new[] { tag.TrimStart('v'), string.Join("|", partes.ToArray()), hash, publicado };
     }
-    return new[] { "?", "", "" };
+    return new[] { "?", "", "", "" };
   }
   string[] ReleaseLmb() {
     string json = Util.BaixarTexto(
       "https://git.gtahub.st/api/v1/repos/larp-more-better/larp-more-better/releases?limit=1");
     string tag = Regex.Match(json, "\"tag_name\"\\s*:\\s*\"([^\"]+)\"").Groups[1].Value;
+    string publicado = Regex.Match(json, "\"published_at\"\\s*:\\s*\"([^\"]+)\"").Groups[1].Value;
     var partes = new List<string>();
     string hash = "";
     foreach (Match u in Regex.Matches(json, "\"browser_download_url\"\\s*:\\s*\"([^\"]+)\"")) {
@@ -828,7 +951,7 @@ class Launcher : Form {
       if (url.EndsWith(".SHA256SUMS.txt")) hash = url;
     }
     partes.Sort();
-    return new[] { tag.TrimStart('v'), string.Join("|", partes.ToArray()), hash };
+    return new[] { tag.TrimStart('v'), string.Join("|", partes.ToArray()), hash, publicado };
   }
   void VerificarAtualizacoes() {
     try {
@@ -847,7 +970,11 @@ class Launcher : Form {
         try {
           string[] rel = fontes[nome]();
           infoUpdate[nome] = rel;
-          bool nova = rel[0] != instaladas[i] && rel[1] != "";
+          bool nova = !MesmaVersao(rel[0], instaladas[i]) && rel[1] != "";
+          // data da versao instalada: se ela e a mais nova, a fonte diz quando saiu
+          if (MesmaVersao(rel[0], instaladas[i]) && rel.Length > 3 && rel[3] != "")
+            RegistrarAtualizado(nome, instaladas[i], rel[3]);
+          BeginInvoke(new Action(() => MostrarAtualizadoNoCard(nome, instaladas[i])));
           BeginInvoke(new Action(() => {
             rotuloUpdate[nome].Text = "instalada: " + instaladas[i] + "   mais nova: " + rel[0] +
               (nova ? "  (tem atualizacao!)" : "  (atualizado)");
@@ -867,6 +994,8 @@ class Launcher : Form {
           Log(nome + ": instalada " + instaladas[i] + ", mais nova " + rel[0]);
         } catch (Exception ex) {
           Log(nome + ": nao consegui verificar (" + ex.Message + ")");
+          string instalada = instaladas[i];
+          BeginInvoke(new Action(() => MostrarAtualizadoNoCard(nome, instalada)));
         }
       }
       BeginInvoke(new Action(() =>
@@ -874,6 +1003,49 @@ class Launcher : Form {
       Log("Verificacao pronta.");
     } catch (Exception ex) {
       Log("Erro na verificacao: " + ex.Message);
+    }
+  }
+  // dispara o mecanismo oficial de preparar shaders do proprio port,
+  // numa janela de terminal visivel com o progresso dele
+  void PrepararShaders(string nome) {
+    if (Util.JogoAberto()) {
+      MessageBox.Show("O jogo esta aberto. Feche o jogo antes de preparar os shaders.", "GTA 6 - Ports");
+      return;
+    }
+    string faltando;
+    if (!PastaOk(nome, out faltando)) {
+      MessageBox.Show("O " + nome + " nao esta instalado (falta " + faltando + ").", "GTA 6 - Ports");
+      return;
+    }
+    var resposta = MessageBox.Show(
+      "Preparar os shaders do " + nome + " agora?\r\n\r\n" +
+      "Isso usa o mecanismo oficial do proprio port, sem abrir o jogo. " +
+      "Pode demorar vários minutos e o PC fica bem ocupado; só precisa uma vez " +
+      "por versão do port e do driver da placa. O progresso aparece na janela que vai abrir.",
+      "Preparar shaders - " + nome, MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+    if (resposta != DialogResult.Yes) return;
+    try {
+      var psi = new ProcessStartInfo();
+      psi.UseShellExecute = true;
+      if (nome == "Bogdy") {
+        // PREPARAR.cmd oficial do Bogdy; pwsh portatil da pasta dele entra no PATH
+        psi.FileName = "cmd.exe";
+        psi.Arguments = "/c set PATH=" + Caminhos.BogdyDir + "\\pwsh;%PATH% && \"" +
+          Caminhos.BogdyDir + "\\PREPARAR.cmd\" && pause";
+        psi.WorkingDirectory = Caminhos.BogdyDir;
+      } else {
+        string exe = nome == "larp-amd" ? Caminhos.LarpDir + "\\bin\\larp.exe"
+          : nome == "VODKA (OG)" ? Caminhos.VodkaOgDir + "\\vodka.exe"
+          : Caminhos.VodkaDir + "\\vodka.exe";
+        psi.FileName = "cmd.exe";
+        psi.Arguments = "/c \"" + exe + "\" prepare-shaders \"" + Caminhos.JogoDir +
+          "\" --pipelines && pause";
+        psi.WorkingDirectory = Path.GetDirectoryName(exe);
+      }
+      Process.Start(psi);
+      Log(nome + ": preparando shaders pelo mecanismo oficial do port (janela de progresso aberta).");
+    } catch (Exception ex) {
+      MessageBox.Show("Nao consegui iniciar a preparacao: " + ex.Message, "GTA 6 - Ports");
     }
   }
   void AtualizarPort(string nome) {
@@ -884,8 +1056,10 @@ class Launcher : Form {
     if (!infoUpdate.ContainsKey(nome)) return;
     botaoUpdate[nome].Enabled = false; botaoUpdate[nome].Invalidate();
     new Thread(() => {
-      try { InstalarAtualizacao(nome, infoUpdate[nome]); }
-      catch (Exception ex) { Log(nome + ": ERRO na atualizacao - " + ex.Message); }
+      try {
+        InstalarAtualizacao(nome, infoUpdate[nome]);
+        BeginInvoke(new Action(() => RecarregarPaginas()));
+      } catch (Exception ex) { Log(nome + ": ERRO na atualizacao - " + ex.Message); }
     }).Start();
   }
   void InstalarAtualizacao(string nome, string[] rel) {
@@ -973,10 +1147,14 @@ class Launcher : Form {
       if (Directory.Exists(origem)) Util.CopiarPasta(origem, destino);
       else if (File.Exists(origem)) File.Copy(origem, destino, true);
     }
+    RegistrarAtualizado(nome, versao, rel.Length > 3 ? rel[3] : "");
     Log(nome + ": atualizado para " + versao + "! Save, mods e configs preservados.");
     BeginInvoke(new Action(() => {
-      rotuloUpdate[nome].Text = "instalada: " + versao + "  (atualizado agora)";
-      rotuloUpdate[nome].ForeColor = Tema.Suave;
+      if (rotuloUpdate.ContainsKey(nome)) {
+        rotuloUpdate[nome].Text = "instalada: " + versao + "  (atualizado agora)";
+        rotuloUpdate[nome].ForeColor = Tema.Suave;
+      }
+      MostrarAtualizadoNoCard(nome, versao);
     }));
   }
 
@@ -1074,7 +1252,9 @@ class Launcher : Form {
         try {
           string[] rel = fontes[nome]();
           infoUpdate[nome] = rel;
-          if (rel[0] == instaladas[i] || rel[1] == "") {
+          if (MesmaVersao(rel[0], instaladas[i]) || rel[1] == "") {
+            if (MesmaVersao(rel[0], instaladas[i]) && rel.Length > 3 && rel[3] != "")
+              RegistrarAtualizado(nome, instaladas[i], rel[3]);
             Log("Atualizar todos: " + nome + " ja esta na " + instaladas[i] + ".");
             atuais.Add(nome + " " + instaladas[i]);
           } else {
@@ -1093,7 +1273,10 @@ class Launcher : Form {
       Log("Atualizar todos pronto. " + resumo.Replace("\r\n", " | "));
       BeginInvoke(new Action(() => {
         RecarregarPaginas();
-        MessageBox.Show(resumo, "Atualizar todos os ports");
+        if (atualizados.Count == 0 && falhas.Count == 0)
+          MessageBox.Show("Todos os ports já estão atualizados", "Atualizar todos os ports");
+        else
+          MessageBox.Show(resumo, "Atualizar todos os ports");
       }));
     }).Start();
   }
@@ -1236,6 +1419,7 @@ class Launcher : Form {
       Controls.Add(paginas[i]);
     }
     MostrarPagina(atual);
+    AplicarEscala();
     MostrarFps();
   }
   Panel PaginaPastas() {
@@ -1380,6 +1564,7 @@ class Launcher : Form {
       linha.Controls.Add(remover);
       y += 66;
     }
+    AplicarEscala();
   }
   bool BloqueadoJogoAberto() {
     if (!Util.JogoAberto()) return false;
@@ -1435,12 +1620,67 @@ class Launcher : Form {
     }
   }
 
+  // layout desenhado em 1280x800; escala proporcional ao tamanho da janela
+  Dictionary<Control, Rectangle> limitesOriginais = new Dictionary<Control, Rectangle>();
+  Dictionary<Control, float> fontesOriginais = new Dictionary<Control, float>();
+  void CapturarOriginais(Control pai) {
+    foreach (Control c in pai.Controls) {
+      if (!limitesOriginais.ContainsKey(c)) {
+        limitesOriginais[c] = c.Bounds;
+        fontesOriginais[c] = c.Font.Size;
+      }
+      CapturarOriginais(c);
+    }
+  }
+  void AplicarEscala() {
+    CapturarOriginais(this);
+    float escala = Math.Min(ClientSize.Width / 1280f, ClientSize.Height / 800f);
+    if (escala <= 0) return;
+    int ox = (int)((ClientSize.Width - 1280 * escala) / 2);
+    int oy = (int)((ClientSize.Height - 800 * escala) / 2);
+    var mortos = new List<Control>();
+    SuspendLayout();
+    foreach (var kv in limitesOriginais) {
+      Control c = kv.Key;
+      if (c.IsDisposed) { mortos.Add(c); continue; }
+      Rectangle o = kv.Value;
+      int x = (int)(o.X * escala), y = (int)(o.Y * escala);
+      if (c.Parent == this) { x += ox; y += oy; }
+      c.Bounds = new Rectangle(x, y,
+        Math.Max(1, (int)(o.Width * escala)), Math.Max(1, (int)(o.Height * escala)));
+      float tam = fontesOriginais[c] * escala;
+      if (Math.Abs(c.Font.Size - tam) > 0.1f)
+        c.Font = new Font(c.Font.FontFamily, tam, c.Font.Style);
+    }
+    foreach (Control c in mortos) { limitesOriginais.Remove(c); fontesOriginais.Remove(c); }
+    ResumeLayout();
+    Invalidate(true);
+  }
+  System.Windows.Forms.Timer relogioEscala;
+  protected override void OnResize(EventArgs e) {
+    base.OnResize(e);
+    if (relogioEscala == null) return;
+    relogioEscala.Stop();
+    relogioEscala.Start();
+  }
+  protected override void OnFormClosing(FormClosingEventArgs e) {
+    try {
+      Rectangle r = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+      Config.Janela = r.X + "," + r.Y + "," + r.Width + "," + r.Height + "," +
+        (WindowState == FormWindowState.Maximized ? "1" : "0");
+      Config.Salvar();
+    } catch { }
+    base.OnFormClosing(e);
+  }
+
   public Launcher() {
     Config.Carregar();
     Text = "GTA 6 - Meus Ports";
     ClientSize = new Size(1280, 800);
-    FormBorderStyle = FormBorderStyle.FixedSingle;
-    MaximizeBox = false;
+    FormBorderStyle = FormBorderStyle.Sizable;
+    MaximizeBox = true;
+    MinimizeBox = true;
+    MinimumSize = new Size(900, 560);
     StartPosition = FormStartPosition.CenterScreen;
     BackColor = Tema.Fundo;
     AutoScaleMode = AutoScaleMode.None;
@@ -1508,6 +1748,24 @@ class Launcher : Form {
     logBox.Font = new Font("Consolas", 9);
     Controls.Add(logBox);
     MostrarPagina(0);
+    relogioEscala = new System.Windows.Forms.Timer();
+    relogioEscala.Interval = 120;
+    relogioEscala.Tick += (s, e) => { relogioEscala.Stop(); AplicarEscala(); };
+    // restaura tamanho/posicao da ultima vez
+    try {
+      string[] partes = Config.Janela.Split(',');
+      if (partes.Length == 5) {
+        var r = new Rectangle(int.Parse(partes[0]), int.Parse(partes[1]),
+          int.Parse(partes[2]), int.Parse(partes[3]));
+        if (r.Width >= MinimumSize.Width && r.Height >= MinimumSize.Height &&
+            Screen.FromRectangle(r).WorkingArea.IntersectsWith(r)) {
+          StartPosition = FormStartPosition.Manual;
+          Bounds = r;
+          if (partes[4] == "1") WindowState = FormWindowState.Maximized;
+        }
+      }
+    } catch { }
+    AplicarEscala();
     MostrarFps();
     new Thread(VerificarAtualizacoes).Start();
     bool jogoEstavaAberto = Util.JogoAberto();
