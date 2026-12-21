@@ -182,15 +182,27 @@ static class Util {
         using (var sr = new StreamReader(fs)) txt = sr.ReadToEnd();
       }
       txt = Regex.Replace(txt, "\x1b\\[[0-9;]*m", "");
-      var valores = new List<double>();
-      foreach (Match m in Regex.Matches(txt, @"([\d.]+) fps,[^\n]*?(\d+) draws")) {
-        int draws = int.Parse(m.Groups[2].Value);
-        if (draws > 3000) valores.Add(double.Parse(m.Groups[1].Value,
-          System.Globalization.CultureInfo.InvariantCulture));
+      // So a ultima sessao com amostras: logs dos VODKAs acumulam sessoes
+      // antigas e a mediana do historico inteiro nao e a da sessao atual.
+      var inicios = new List<int> { 0 };
+      foreach (Match m in Regex.Matches(txt, @"\[launcher\] Play [^\n]*\.exe|SESSION START"))
+        inicios.Add(m.Index);
+      for (int sIdx = inicios.Count - 1; sIdx >= 0; sIdx--) {
+        int ini = inicios[sIdx];
+        int fim = sIdx + 1 < inicios.Count ? inicios[sIdx + 1] : txt.Length;
+        string seg = txt.Substring(ini, fim - ini);
+        var valores = new List<double>();
+        foreach (Match m in Regex.Matches(seg, @"([\d.]+) fps,[^\n]*?(\d+) draws")) {
+          int draws = int.Parse(m.Groups[2].Value);
+          if (draws > 3000) valores.Add(double.Parse(m.Groups[1].Value,
+            System.Globalization.CultureInfo.InvariantCulture));
+        }
+        if (valores.Count >= 5) {
+          valores.Sort();
+          return valores[valores.Count / 2];
+        }
       }
-      if (valores.Count < 5) return null;
-      valores.Sort();
-      return valores[valores.Count / 2];
+      return null;
     } catch { return null; }
   }
 }
@@ -692,20 +704,31 @@ class Launcher : Form {
         if (Util.FpsMediano(l).HasValue) { bogdyLog = l; break; }
       }
     } catch { }
-    string[] arquivosLog = {
-      Caminhos.ClancyDir + @"\logs\play.log",
-      bogdyLog,
-      Caminhos.AppData + @"\app.vglalala.vodka-rdna\logs\launcher.log",
-      Caminhos.LarpDir + @"\logs\play.log",
-      Caminhos.AppData + @"\app.skuza.vodka\logs\launcher.log",
-      Caminhos.LmbDir + @"\logs\play.log"
+    // larp-more-better/larp-amd gravam as amostras de FPS no play.log.err
+    // (stderr da sessao); o play.log so tem o arranque. Tentar os dois.
+    string[][] candidatosLog = {
+      new[] { Caminhos.ClancyDir + @"\logs\play.log", Caminhos.ClancyDir + @"\logs\play.log.err" },
+      new[] { bogdyLog },
+      new[] { Caminhos.AppData + @"\app.vglalala.vodka-rdna\logs\launcher.log" },
+      new[] { Caminhos.LarpDir + @"\logs\play.log.err", Caminhos.LarpDir + @"\logs\play.log" },
+      new[] { Caminhos.AppData + @"\app.skuza.vodka\logs\launcher.log" },
+      new[] { Caminhos.LmbDir + @"\logs\play.log.err", Caminhos.LmbDir + @"\logs\play.log" }
     };
     bool mudou = false;
     for (int i = 0; i < 6; i++) {
-      double? fps = arquivosLog[i] == null ? null : Util.FpsMediano(arquivosLog[i]);
+      string arquivoLog = null; double? fps = null;
+      foreach (string cand in candidatosLog[i]) {
+        if (cand == null) continue;
+        double? f = Util.FpsMediano(cand);
+        if (f.HasValue && (arquivoLog == null ||
+            File.GetLastWriteTime(cand) > File.GetLastWriteTime(arquivoLog))) {
+          arquivoLog = cand; fps = f;
+        }
+      }
+      string[] arquivosLog = { arquivoLog };
       if (fps.HasValue) {
         string valor = fps.Value.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
-        string data = File.GetLastWriteTime(arquivosLog[i]).ToString("dd/MM");
+        string data = File.GetLastWriteTime(arquivoLog).ToString("dd/MM");
         string salvo = valor + "|" + data;
         if (!Config.FpsSalvo.ContainsKey(Nomes[i]) || Config.FpsSalvo[Nomes[i]] != salvo) {
           Config.FpsSalvo[Nomes[i]] = salvo;
