@@ -1001,6 +1001,44 @@ class Launcher : Form {
     }
     return new[] { "?", "", "", "" };
   }
+
+  // Casa reserva oficial no Forgejo (git.gtahub.st): os repos dos VODKAs no
+  // GitHub cairam por DMCA em 22/12/2026 (erro 451); o espelho oficial
+  // indicado pelo proprio projeto continua publicando as mesmas releases.
+  string[] ReleaseForgejo(string repo, string padraoZip) {
+    string json = Util.BaixarTexto(
+      "https://git.gtahub.st/api/v1/repos/" + repo + "/releases?limit=10");
+    foreach (string trecho in json.Split(new[] { "\"tag_name\"" }, StringSplitOptions.None)) {
+      var mt = Regex.Match(trecho, "^\\s*:\\s*\"([^\"]+)\"");
+      if (!mt.Success) continue;
+      if (Regex.IsMatch(trecho, "\"draft\"\\s*:\\s*true")) continue;
+      string publicado = Regex.Match(trecho, "\"published_at\"\\s*:\\s*\"([^\"]+)\"").Groups[1].Value;
+      string zip = "", hash = "";
+      foreach (Match m in Regex.Matches(trecho, "\"browser_download_url\"\\s*:\\s*\"([^\"]+)\"")) {
+        string url = m.Groups[1].Value;
+        string nome = url.Substring(url.LastIndexOf('/') + 1);
+        if (Regex.IsMatch(nome, padraoZip) && !nome.Contains("linux")) zip = url;
+        if (nome.EndsWith(".sha256") || nome == "SHA256SUMS.txt") hash = url;
+      }
+      if (zip != "") return new[] { mt.Groups[1].Value.TrimStart('v'), zip, hash, publicado };
+    }
+    return new[] { "?", "", "", "" };
+  }
+  string[] ReleaseVodkaOg() {
+    try { return ReleaseForgejo("skuza/vodka", @"^vodka-win64\.zip$"); }
+    catch { return ReleaseGithub("skuza-oss/vodka", @"^vodka-win64\.zip$"); }
+  }
+  string[] ReleaseVodkaRdna() {
+    try { return ReleaseForgejo("VGLALALA/vodka-rdna", @"^vodka-rdna-win64\.zip$"); }
+    catch { return ReleaseGithub("VGLALALA/vodka-rdna", @"^vodka-rdna-win64\.zip$"); }
+  }
+  // erro cru (ex. 451 DMCA) vira aviso claro, sem travar os outros ports
+  static string MensagemAmigavel(Exception ex) {
+    string m = ex.Message ?? "";
+    if (m.Contains("451"))
+      return "fonte oficial indisponivel no momento (bloqueio DMCA no GitHub)";
+    return m;
+  }
   string[] ReleaseBogdy() {
     string json = Util.BaixarTexto(
       "https://git.victorybogdy.com/api/v1/repos/victory-bogdy/victory-bogdy/releases?limit=10");
@@ -1051,8 +1089,8 @@ class Launcher : Form {
       var fontes = new Dictionary<string, Func<string[]>> {
         { "Clancy", () => ReleaseGithub("ka1qux/clancy-larp", @"^Clancy-[\w.-]+\.zip$") },
         { "Bogdy", ReleaseBogdy },
-        { "VODKA-RDNA", () => ReleaseGithub("VGLALALA/vodka-rdna", @"^vodka-rdna-win64\.zip$") },
-        { "VODKA (OG)", () => ReleaseGithub("skuza-oss/vodka", @"^vodka-win64\.zip$") },
+        { "VODKA-RDNA", ReleaseVodkaRdna },
+        { "VODKA (OG)", ReleaseVodkaOg },
         { "larp-more-better", ReleaseLmb }
       };
       string[] nomes = { "Clancy", "Bogdy", "VODKA-RDNA", "VODKA (OG)", "larp-more-better" };
@@ -1085,7 +1123,7 @@ class Launcher : Form {
           }));
           Log(nome + ": instalada " + instaladas[i] + ", mais nova " + rel[0]);
         } catch (Exception ex) {
-          Log(nome + ": nao consegui verificar (" + ex.Message + ")");
+          Log(nome + ": nao consegui verificar (" + MensagemAmigavel(ex) + ")");
           string instalada = instaladas[i];
           BeginInvoke(new Action(() => MostrarAtualizadoNoCard(nome, instalada)));
         }
@@ -1151,7 +1189,7 @@ class Launcher : Form {
       try {
         InstalarAtualizacao(nome, infoUpdate[nome]);
         BeginInvoke(new Action(() => RecarregarPaginas()));
-      } catch (Exception ex) { Log(nome + ": ERRO na atualizacao - " + ex.Message); }
+      } catch (Exception ex) { Log(nome + ": ERRO na atualizacao - " + MensagemAmigavel(ex)); }
     }).Start();
   }
   void InstalarAtualizacao(string nome, string[] rel) {
@@ -1324,8 +1362,8 @@ class Launcher : Form {
       var fontes = new Dictionary<string, Func<string[]>> {
         { "Clancy", () => ReleaseGithub("ka1qux/clancy-larp", @"^Clancy-[\w.-]+\.zip$") },
         { "Bogdy", ReleaseBogdy },
-        { "VODKA-RDNA", () => ReleaseGithub("VGLALALA/vodka-rdna", @"^vodka-rdna-win64\.zip$") },
-        { "VODKA (OG)", () => ReleaseGithub("skuza-oss/vodka", @"^vodka-win64\.zip$") },
+        { "VODKA-RDNA", ReleaseVodkaRdna },
+        { "VODKA (OG)", ReleaseVodkaOg },
         { "larp-more-better", ReleaseLmb }
       };
       string[] instaladas = Versoes();
@@ -1355,8 +1393,8 @@ class Launcher : Form {
             atualizados.Add(nome + " " + rel[0]);
           }
         } catch (Exception ex) {
-          Log("Atualizar todos: " + nome + " FALHOU - " + ex.Message);
-          falhas.Add(nome + ": " + ex.Message);
+          Log("Atualizar todos: " + nome + " FALHOU - " + MensagemAmigavel(ex));
+          falhas.Add(nome + ": " + MensagemAmigavel(ex));
         }
       }
       string resumo = "Atualizados: " + (atualizados.Count == 0 ? "nenhum" : string.Join(", ", atualizados.ToArray())) +
@@ -1387,8 +1425,8 @@ class Launcher : Form {
         string[] rel;
         if (nome == "Clancy") rel = ReleaseGithub("ka1qux/clancy-larp", @"^Clancy-[\w.-]+\.zip$");
         else if (nome == "Bogdy") rel = ReleaseBogdy();
-        else if (nome == "VODKA-RDNA") rel = ReleaseGithub("VGLALALA/vodka-rdna", @"^vodka-rdna-win64\.zip$");
-        else if (nome == "VODKA (OG)") rel = ReleaseGithub("skuza-oss/vodka", @"^vodka-win64\.zip$");
+        else if (nome == "VODKA-RDNA") rel = ReleaseVodkaRdna();
+        else if (nome == "VODKA (OG)") rel = ReleaseVodkaOg();
         else rel = ReleaseLmb();
         if (rel[1] == "") throw new Exception("nao achei o pacote na fonte oficial");
         Directory.CreateDirectory(Config.Pastas[nome]);
@@ -1406,7 +1444,7 @@ class Launcher : Form {
         Log(nome + ": instalado em " + Config.Pastas[nome] + ". Botao virou Jogar.");
         BeginInvoke(new Action(() => { RecarregarPaginas(); VerificarTudo(); }));
       } catch (Exception ex) {
-        Log(nome + ": ERRO ao baixar - " + ex.Message);
+        Log(nome + ": ERRO ao baixar - " + MensagemAmigavel(ex));
         BeginInvoke(new Action(() => RecarregarPaginas()));
       }
     }).Start();
