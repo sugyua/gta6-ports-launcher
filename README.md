@@ -39,3 +39,5 @@ C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /target:winexe /out:GTA6
 ```
 
 Na primeira abertura, confira a aba **Pastas** e ajuste os caminhos do seu PC.
+
+> Nota (22/12/2026): os repositórios dos dois VODKAs no GitHub foram bloqueados por DMCA (erro 451). O launcher agora busca as releases deles na casa reserva oficial no git.gtahub.st (`skuza/vodka` e `VGLALALA/vodka-rdna`), com o GitHub como reserva. Se uma fonte cair, o aviso é claro ("fonte oficial indisponível no momento") e os outros ports seguem normalmente.
