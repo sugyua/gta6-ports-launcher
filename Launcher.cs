@@ -467,8 +467,8 @@ class Launcher : Form {
   string VersaoVodka() {
     try {
       foreach (string l in File.ReadAllLines(Caminhos.VodkaDir + @"\CHANGELOG.md")) {
-        var m = Regex.Match(l, @"^##\s+([\d.]+)");
-        if (m.Success) return m.Groups[1].Value;
+        var m = Regex.Match(l, @"^##\s+([\d]+(?:\.[\d]+)*(?:-[\w.]+)?)");
+        if (m.Success) return VersaoComSalvo("VODKA-RDNA", m.Groups[1].Value);
       }
     } catch { }
     return "?";
@@ -476,7 +476,7 @@ class Launcher : Form {
   string VersaoBogdy() {
     try {
       string t = File.ReadAllText(Caminhos.BogdyDir + @"\README.md");
-      var m = Regex.Match(t, @"Bogdy V([\d.]+)");
+      var m = Regex.Match(t, @"Bogdy V([\d]+(?:\.[\d]+)*(?:-[\w.]+)?)");
       if (m.Success) return m.Groups[1].Value;
     } catch { }
     return "?";
@@ -484,7 +484,7 @@ class Launcher : Form {
   string VersaoLarp() {
     try {
       string t = File.ReadAllText(Caminhos.LarpDir + @"\BUILD.txt");
-      var m = Regex.Match(t, @"tag amd-([\d.]+)");
+      var m = Regex.Match(t, @"tag amd-([\d]+(?:\.[\d]+)*(?:-[\w.]+)?)");
       if (m.Success) return m.Groups[1].Value;
     } catch { }
     return "?";
@@ -492,8 +492,8 @@ class Launcher : Form {
   string VersaoVodkaOg() {
     try {
       foreach (string l in File.ReadAllLines(Caminhos.VodkaOgDir + @"\CHANGELOG.md")) {
-        var m = Regex.Match(l, @"^##\s+([\d.]+)");
-        if (m.Success) return m.Groups[1].Value;
+        var m = Regex.Match(l, @"^##\s+([\d]+(?:\.[\d]+)*(?:-[\w.]+)?)");
+        if (m.Success) return VersaoComSalvo("VODKA (OG)", m.Groups[1].Value);
       }
     } catch { }
     return "?";
@@ -505,6 +505,16 @@ class Launcher : Form {
       if (m.Success) return m.Groups[1].Value;
     } catch { }
     return "?";
+  }
+  // changelog as vezes traz so a base (## 0.9.0 num rc.4): usa a versao
+  // registrada na atualizacao quando a base bate, p/ o card mostrar o rc/pre
+  string VersaoComSalvo(string nome, string versaoArquivo) {
+    string salvo;
+    if (Config.AtualizadoSalvo.TryGetValue(nome, out salvo)) {
+      string v = salvo.Split('|')[0];
+      if (v.Split('-')[0] == versaoArquivo.Split('-')[0] && v.Contains("-")) return v;
+    }
+    return versaoArquivo;
   }
   string[] Versoes() { return new[] { VersaoClancy(), VersaoBogdy(), VersaoVodka(), VersaoLarp(), VersaoVodkaOg(), VersaoLmb() }; }
 
@@ -559,20 +569,38 @@ class Launcher : Form {
       return "Atualizado em " + quando.ToString("dd/MM/yyyy") + " às " + quando.ToString("HH:mm");
     return "data da atualização: desconhecida";
   }
-  // "2.7" e "2.7.0" sao a mesma versao
-  static bool MesmaVersao(string a, string b) {
-    if (a == b) return true;
-    string[] pa = a.Split('.'), pb = b.Split('.');
-    int n = Math.Max(pa.Length, pb.Length);
+  // regra do Marcio (21/12): versao de teste/prerelease conta como a mais nova.
+  // "2.7" = "2.7.0"; "0.9.0-rc.4" > "0.9.0-rc.3" e > "0.8.1"; estavel > rc da mesma base.
+  static int CompararVersao(string a, string b) {
+    a = (a ?? "").Trim().TrimStart('v'); b = (b ?? "").Trim().TrimStart('v');
+    string[] pa = a.Split(new[] { '-' }, 2), pb = b.Split(new[] { '-' }, 2);
+    string[] ca = pa[0].Split('.'), cb = pb[0].Split('.');
+    int n = Math.Max(ca.Length, cb.Length);
     for (int i = 0; i < n; i++) {
-      string x = i < pa.Length ? pa[i] : "0";
-      string y = i < pb.Length ? pb[i] : "0";
-      int xi, yi;
-      if (int.TryParse(x, out xi) && int.TryParse(y, out yi)) { if (xi != yi) return false; }
-      else if (x != y) return false;
+      int xi = 0, yi = 0;
+      if (i < ca.Length) int.TryParse(ca[i], out xi);
+      if (i < cb.Length) int.TryParse(cb[i], out yi);
+      if (xi != yi) return xi > yi ? 1 : -1;
     }
-    return true;
+    string sa = pa.Length > 1 ? pa[1] : "", sb = pb.Length > 1 ? pb[1] : "";
+    if (sa == sb) return 0;
+    if (sa == "") return 1;
+    if (sb == "") return -1;
+    string[] ta = sa.Split('.'), tb = sb.Split('.');
+    int m = Math.Max(ta.Length, tb.Length);
+    for (int i = 0; i < m; i++) {
+      string x = i < ta.Length ? ta[i] : "", y = i < tb.Length ? tb[i] : "";
+      int xi, yi;
+      if (int.TryParse(x, out xi) && int.TryParse(y, out yi)) {
+        if (xi != yi) return xi > yi ? 1 : -1;
+      } else {
+        int c = string.Compare(x, y, StringComparison.OrdinalIgnoreCase);
+        if (c != 0) return c > 0 ? 1 : -1;
+      }
+    }
+    return 0;
   }
+  static bool MesmaVersao(string a, string b) { return CompararVersao(a, b) == 0; }
   static string SalvoAtualizado(string nome, string versaoInstalada) {
     string salvo;
     if (Config.AtualizadoSalvo.TryGetValue(nome, out salvo) &&
@@ -953,25 +981,31 @@ class Launcher : Form {
     return p;
   }
 
-    // devolve {versao, urlZip, urlHash, publicadoEmIso} da release mais nova
+    // devolve {versao, urlZip, urlHash, publicadoEmIso} da release mais nova,
+  // INCLUINDO prerelease/teste (regra do Marcio: port e tudo versao de teste)
   string[] ReleaseGithub(string repo, string padraoZip) {
-    string json = Util.BaixarTexto("https://api.github.com/repos/" + repo + "/releases/latest");
-    string tag = Regex.Match(json, "\"tag_name\"\\s*:\\s*\"([^\"]+)\"").Groups[1].Value;
-    string publicado = Regex.Match(json, "\"published_at\"\\s*:\\s*\"([^\"]+)\"").Groups[1].Value;
-    string zip = "", hash = "";
-    foreach (Match m in Regex.Matches(json, "\"browser_download_url\"\\s*:\\s*\"([^\"]+)\"")) {
-      string url = m.Groups[1].Value;
-      string nome = url.Substring(url.LastIndexOf('/') + 1);
-      if (Regex.IsMatch(nome, padraoZip)) zip = url;
-      if (nome.EndsWith(".sha256") || nome == "SHA256SUMS.txt") hash = url;
+    string json = Util.BaixarTexto("https://api.github.com/repos/" + repo + "/releases?per_page=10");
+    foreach (string trecho in json.Split(new[] { "\"tag_name\"" }, StringSplitOptions.None)) {
+      var mt = Regex.Match(trecho, "^\\s*:\\s*\"([^\"]+)\"");
+      if (!mt.Success) continue;
+      if (Regex.IsMatch(trecho, "\"draft\"\\s*:\\s*true")) continue;
+      string publicado = Regex.Match(trecho, "\"published_at\"\\s*:\\s*\"([^\"]+)\"").Groups[1].Value;
+      string zip = "", hash = "";
+      foreach (Match m in Regex.Matches(trecho, "\"browser_download_url\"\\s*:\\s*\"([^\"]+)\"")) {
+        string url = m.Groups[1].Value;
+        string nome = url.Substring(url.LastIndexOf('/') + 1);
+        if (Regex.IsMatch(nome, padraoZip) && !nome.Contains("linux")) zip = url;
+        if (nome.EndsWith(".sha256") || nome == "SHA256SUMS.txt") hash = url;
+      }
+      if (zip != "") return new[] { mt.Groups[1].Value.TrimStart('v'), zip, hash, publicado };
     }
-    return new[] { tag.TrimStart('v'), zip, hash, publicado };
+    return new[] { "?", "", "", "" };
   }
   string[] ReleaseBogdy() {
     string json = Util.BaixarTexto(
       "https://git.victorybogdy.com/api/v1/repos/victory-bogdy/victory-bogdy/releases?limit=10");
     // primeira release vX.Y.Z (pula as do launcher)
-    foreach (Match m in Regex.Matches(json, "\"tag_name\"\\s*:\\s*\"(v[\\d.]+)\"")) {
+    foreach (Match m in Regex.Matches(json, "\"tag_name\"\\s*:\\s*\"(v[\\d]+(?:\\.[\\d]+)*(?:-[\\w.]+)?)\"")) {
       string tag = m.Groups[1].Value;
       int inicio = m.Index;
       int fim = json.IndexOf("\"tag_name\"", inicio + 10);
@@ -983,6 +1017,7 @@ class Launcher : Form {
         if (url.Contains(".zip.00")) partes.Add(url);
         if (url.EndsWith("SHA256SUMS.txt")) hash = url;
       }
+      if (Regex.IsMatch(trecho, "\"draft\"\\s*:\\s*true") || partes.Count == 0) continue;
       partes.Sort();
       string publicado = Regex.Match(trecho, "\"published_at\"\\s*:\\s*\"([^\"]+)\"").Groups[1].Value;
       return new[] { tag.TrimStart('v'), string.Join("|", partes.ToArray()), hash, publicado };
@@ -991,24 +1026,30 @@ class Launcher : Form {
   }
   string[] ReleaseLmb() {
     string json = Util.BaixarTexto(
-      "https://git.gtahub.st/api/v1/repos/larp-more-better/larp-more-better/releases?limit=1");
-    string tag = Regex.Match(json, "\"tag_name\"\\s*:\\s*\"([^\"]+)\"").Groups[1].Value;
-    string publicado = Regex.Match(json, "\"published_at\"\\s*:\\s*\"([^\"]+)\"").Groups[1].Value;
-    var partes = new List<string>();
-    string hash = "";
-    foreach (Match u in Regex.Matches(json, "\"browser_download_url\"\\s*:\\s*\"([^\"]+)\"")) {
-      string url = u.Groups[1].Value;
-      if (url.Contains(".zip.00")) partes.Add(url);
-      if (url.EndsWith(".SHA256SUMS.txt")) hash = url;
+      "https://git.gtahub.st/api/v1/repos/larp-more-better/larp-more-better/releases?limit=10");
+    foreach (string trecho in json.Split(new[] { "\"tag_name\"" }, StringSplitOptions.None)) {
+      var mt = Regex.Match(trecho, "^\\s*:\\s*\"([^\"]+)\"");
+      if (!mt.Success) continue;
+      if (Regex.IsMatch(trecho, "\"draft\"\\s*:\\s*true")) continue;
+      var partes = new List<string>();
+      string hash = "";
+      foreach (Match u in Regex.Matches(trecho, "\"browser_download_url\"\\s*:\\s*\"([^\"]+)\"")) {
+        string url = u.Groups[1].Value;
+        if (url.Contains(".zip.00")) partes.Add(url);
+        if (url.EndsWith(".SHA256SUMS.txt")) hash = url;
+      }
+      if (partes.Count == 0) continue;
+      partes.Sort();
+      string publicado = Regex.Match(trecho, "\"published_at\"\\s*:\\s*\"([^\"]+)\"").Groups[1].Value;
+      return new[] { mt.Groups[1].Value.TrimStart('v'), string.Join("|", partes.ToArray()), hash, publicado };
     }
-    partes.Sort();
-    return new[] { tag.TrimStart('v'), string.Join("|", partes.ToArray()), hash, publicado };
+    return new[] { "?", "", "", "" };
   }
   void VerificarAtualizacoes() {
     try {
       Log("Verificando atualizacoes nas fontes oficiais...");
       var fontes = new Dictionary<string, Func<string[]>> {
-        { "Clancy", () => ReleaseGithub("ka1qux/clancy-larp", @"^Clancy-[\d.]+\.zip$") },
+        { "Clancy", () => ReleaseGithub("ka1qux/clancy-larp", @"^Clancy-[\w.-]+\.zip$") },
         { "Bogdy", ReleaseBogdy },
         { "VODKA-RDNA", () => ReleaseGithub("VGLALALA/vodka-rdna", @"^vodka-rdna-win64\.zip$") },
         { "VODKA (OG)", () => ReleaseGithub("skuza-oss/vodka", @"^vodka-win64\.zip$") },
@@ -1021,7 +1062,7 @@ class Launcher : Form {
         try {
           string[] rel = fontes[nome]();
           infoUpdate[nome] = rel;
-          bool nova = !MesmaVersao(rel[0], instaladas[i]) && rel[1] != "";
+          bool nova = CompararVersao(rel[0], instaladas[i]) > 0 && rel[1] != "";
           // data da versao instalada: se ela e a mais nova, a fonte diz quando saiu
           if (MesmaVersao(rel[0], instaladas[i]) && rel.Length > 3 && rel[3] != "")
             RegistrarAtualizado(nome, instaladas[i], rel[3]);
@@ -1119,7 +1160,7 @@ class Launcher : Form {
       : nome == "Bogdy" ? Caminhos.BogdyDir
       : nome == "VODKA (OG)" ? Caminhos.VodkaOgDir
       : nome == "larp-more-better" ? Caminhos.LmbDir : Caminhos.VodkaDir;
-    string temp = Path.Combine(Path.GetTempPath(), "gta6-update-" + nome);
+    string temp = pasta + "-update-temp";
     if (Directory.Exists(temp)) Directory.Delete(temp, true);
     Directory.CreateDirectory(temp);
     string zip = Path.Combine(temp, "pacote.zip");
@@ -1281,7 +1322,7 @@ class Launcher : Form {
       var falhas = new List<string>();
       Log("Atualizar todos: verificando nas fontes oficiais...");
       var fontes = new Dictionary<string, Func<string[]>> {
-        { "Clancy", () => ReleaseGithub("ka1qux/clancy-larp", @"^Clancy-[\d.]+\.zip$") },
+        { "Clancy", () => ReleaseGithub("ka1qux/clancy-larp", @"^Clancy-[\w.-]+\.zip$") },
         { "Bogdy", ReleaseBogdy },
         { "VODKA-RDNA", () => ReleaseGithub("VGLALALA/vodka-rdna", @"^vodka-rdna-win64\.zip$") },
         { "VODKA (OG)", () => ReleaseGithub("skuza-oss/vodka", @"^vodka-win64\.zip$") },
@@ -1303,7 +1344,7 @@ class Launcher : Form {
         try {
           string[] rel = fontes[nome]();
           infoUpdate[nome] = rel;
-          if (MesmaVersao(rel[0], instaladas[i]) || rel[1] == "") {
+          if (CompararVersao(rel[0], instaladas[i]) <= 0 || rel[1] == "") {
             if (MesmaVersao(rel[0], instaladas[i]) && rel.Length > 3 && rel[3] != "")
               RegistrarAtualizado(nome, instaladas[i], rel[3]);
             Log("Atualizar todos: " + nome + " ja esta na " + instaladas[i] + ".");
@@ -1344,7 +1385,7 @@ class Launcher : Form {
       try {
         Log(nome + ": procurando a versao mais nova na fonte oficial...");
         string[] rel;
-        if (nome == "Clancy") rel = ReleaseGithub("ka1qux/clancy-larp", @"^Clancy-[\d.]+\.zip$");
+        if (nome == "Clancy") rel = ReleaseGithub("ka1qux/clancy-larp", @"^Clancy-[\w.-]+\.zip$");
         else if (nome == "Bogdy") rel = ReleaseBogdy();
         else if (nome == "VODKA-RDNA") rel = ReleaseGithub("VGLALALA/vodka-rdna", @"^vodka-rdna-win64\.zip$");
         else if (nome == "VODKA (OG)") rel = ReleaseGithub("skuza-oss/vodka", @"^vodka-win64\.zip$");
