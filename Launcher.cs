@@ -37,6 +37,9 @@ static class Config {
         FpsSalvo[mf.Groups[1].Value] = mf.Groups[2].Value;
       foreach (Match mf in Regex.Matches(txt, "\"upd:([^\"]+)\"\\s*:\\s*\"([^\"]+)\""))
         AtualizadoSalvo[mf.Groups[1].Value] = mf.Groups[2].Value;
+      foreach (Match mf in Regex.Matches(txt,
+          "\"((?:hist|tempo|pw|notif):[^\"]+|ordem|driver|tempoLogs|avisos)\"\\s*:\\s*\"([^\"]*)\""))
+        Extra[mf.Groups[1].Value] = mf.Groups[2].Value;
       var mj = Regex.Match(txt, "\"janela\"\\s*:\\s*\"([^\"]+)\"");
       if (mj.Success) Janela = mj.Groups[1].Value;
       foreach (string chave in new List<string>(Pastas.Keys)) {
@@ -49,6 +52,13 @@ static class Config {
   // "upd:<port>": "versao|yyyy-MM-dd HH:mm" (horario local da versao instalada)
   public static Dictionary<string, string> AtualizadoSalvo = new Dictionary<string, string>();
   public static string Janela = ""; // "x,y,largura,altura,maximizada(0/1)"
+  // hist:<port> sessoes de FPS, tempo:<port> minutos jogados,
+  // pw:<port> ranking PortWatch, ordem dos cards, driver da GPU,
+  // notif:<port> ultima versao avisada, avisos ligado/desligado
+  public static Dictionary<string, string> Extra = new Dictionary<string, string>();
+  public static string ExtraDe(string chave, string padrao) {
+    string v; return Extra.TryGetValue(chave, out v) ? v : padrao;
+  }
   static readonly object Trava = new object();
   public static void Salvar() {
     lock (Trava) {
@@ -64,6 +74,9 @@ static class Config {
     foreach (var kv in AtualizadoSalvo)
       sb.AppendLine("  ,\"upd:" + kv.Key + "\": \"" + kv.Value + "\"");
     if (Janela != "") sb.AppendLine("  ,\"janela\": \"" + Janela + "\"");
+    foreach (var kv in Extra)
+      sb.AppendLine("  ,\"" + kv.Key + "\": \"" +
+        kv.Value.Replace("\\", "\\\\").Replace("\"", "'") + "\"");
     sb.AppendLine("}");
     File.WriteAllText(Arquivo, sb.ToString(), new UTF8Encoding(false));
     }
@@ -99,15 +112,10 @@ static class Util {
     }
     return false;
   }
-  public static void Backup(string arquivo) {
-    if (!File.Exists(arquivo)) return;
-    string bak = arquivo + ".bak-" + DateTime.Now.ToString("yyyyMMdd-HHmmss");
-    File.Copy(arquivo, bak, true);
-    LimparBaksAntigos(arquivo, bak);
-  }
-  // Regra do Marcio (22/12/2026): ao atualizar um port, apagar o backup
-  // anterior para nao gastar espaco. So fica o backup mais recente de cada
-  // port/arquivo; save, mods, config atual e a pasta em uso nunca sao tocados.
+  // Regra do Marcio (22/12/2026, vale mais que a anterior): apagar todos
+  // os backups de port e nao fazer mais backup de port nem de config.
+  // A unica coisa que pode ter backup e o save dele (saves-backup-*,
+  // mantendo so o mais recente para nao gastar espaco).
   public static void LimparBackupsAntigos(string pastaBase, string manter) {
     try {
       string pai = Path.GetDirectoryName(pastaBase);
@@ -119,20 +127,6 @@ static class Util {
       foreach (string d in backups) {
         if (manter != null && string.Equals(d, manter, StringComparison.OrdinalIgnoreCase)) continue;
         try { Directory.Delete(d, true); } catch { }
-      }
-    } catch { }
-  }
-  public static void LimparBaksAntigos(string arquivo, string manter) {
-    try {
-      string pai = Path.GetDirectoryName(arquivo);
-      string nome = Path.GetFileName(arquivo);
-      if (pai == null || !Directory.Exists(pai)) return;
-      var baks = new List<string>(Directory.GetFiles(pai, nome + ".bak-*"));
-      baks.Sort();
-      if (manter == null && baks.Count > 0) manter = baks[baks.Count - 1];
-      foreach (string f in baks) {
-        if (manter != null && string.Equals(f, manter, StringComparison.OrdinalIgnoreCase)) continue;
-        try { File.Delete(f); } catch { }
       }
     } catch { }
   }
@@ -183,11 +177,14 @@ static class Util {
   }
   public static string BaixarTexto(string url) {
     ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072; // TLS 1.2
-    using (var wc = new WebClient()) {
-      wc.Headers.Add("User-Agent", "GTA6-Ports-Launcher");
-      wc.Headers.Add("Accept", "application/vnd.github+json");
-      return wc.DownloadString(url);
-    }
+    var pedido = (HttpWebRequest)WebRequest.Create(url);
+    pedido.UserAgent = "GTA6-Ports-Launcher";
+    pedido.Accept = "application/vnd.github+json";
+    pedido.Timeout = 20000;
+    pedido.ReadWriteTimeout = 20000;
+    using (var resposta = (HttpWebResponse)pedido.GetResponse())
+    using (var leitor = new StreamReader(resposta.GetResponseStream()))
+      return leitor.ReadToEnd();
   }
   public static string Sha256(string arquivo) {
     using (var sha = SHA256.Create())
@@ -203,6 +200,88 @@ static class Util {
       File.Copy(f, Path.Combine(destino, Path.GetFileName(f)), true);
     foreach (string d in Directory.GetDirectories(origem))
       CopiarPasta(d, Path.Combine(destino, Path.GetFileName(d)));
+  }
+  public static long EspacoLivre(string pasta) {
+    try {
+      string raiz = Path.GetPathRoot(Path.GetFullPath(pasta));
+      return new DriveInfo(raiz).AvailableFreeSpace;
+    } catch { return -1; }
+  }
+  public static string FormatarBytes(long bytes) {
+    if (bytes < 0) return "?";
+    if (bytes >= 1073741824L) return (bytes / 1073741824.0).ToString("0.0",
+      System.Globalization.CultureInfo.InvariantCulture).Replace(".", ",") + " GB";
+    return (bytes / 1048576.0).ToString("0",
+      System.Globalization.CultureInfo.InvariantCulture) + " MB";
+  }
+  // arquivo mais novo dentro da pasta (cache de shader tem milhares)
+  public static DateTime MaisNovoEm(string pasta, out int arquivos) {
+    arquivos = 0;
+    DateTime maisNovo = DateTime.MinValue;
+    try {
+      if (!Directory.Exists(pasta)) return maisNovo;
+      foreach (string f in Directory.GetFiles(pasta, "*", SearchOption.AllDirectories)) {
+        arquivos++;
+        DateTime t = File.GetLastWriteTime(f);
+        if (t > maisNovo) maisNovo = t;
+        if (arquivos > 20000) break;
+      }
+    } catch { }
+    return maisNovo;
+  }
+  // sessoes de FPS de um log: { "yyyy-MM-dd HH:mm", "fps", minutos }
+  // separa por marcador de sessao e por pausa longa entre amostras;
+  // mediana so do mundo aberto (draws > 3000), como no card.
+  public static List<string[]> FpsSessoes(string log) {
+    var resultado = new List<string[]>();
+    try {
+      if (log == null || !File.Exists(log)) return resultado;
+      var amostras = new List<KeyValuePair<DateTime, double>>();
+      Action fecharSessao = () => {
+        int comeco = 0;
+        for (int i = 1; i <= amostras.Count; i++) {
+          if (i < amostras.Count &&
+              (amostras[i].Key - amostras[i - 1].Key).TotalMinutes <= 25) continue;
+          if (i - comeco >= 5) {
+            var valores = new List<double>();
+            for (int j = comeco; j < i; j++) valores.Add(amostras[j].Value);
+            valores.Sort();
+            int minutos = (int)Math.Round(
+              (amostras[i - 1].Key - amostras[comeco].Key).TotalMinutes);
+            resultado.Add(new[] {
+              amostras[comeco].Key.ToString("yyyy-MM-dd HH:mm"),
+              valores[valores.Count / 2].ToString("0.0",
+                System.Globalization.CultureInfo.InvariantCulture),
+              minutos.ToString() });
+          }
+          comeco = i;
+        }
+        amostras.Clear();
+      };
+      foreach (string linhaBruta in File.ReadLines(log)) {
+        if (linhaBruta.Contains("SESSION START") ||
+            (linhaBruta.Contains("[launcher] Play ") &&
+             linhaBruta.Contains(".exe"))) {
+          fecharSessao();
+          continue;
+        }
+        if (!linhaBruta.Contains(" fps,")) continue;
+        string linha = Regex.Replace(linhaBruta, "\x1b\\[[0-9;]*m", "");
+        var m = Regex.Match(linha,
+          @"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})[^\n]*?([\d.]+) fps,[^\n]*?(\d+) draws");
+        if (!m.Success) continue;
+        if (int.Parse(m.Groups[3].Value) <= 3000) continue;
+        DateTime quando;
+        if (!DateTime.TryParse(m.Groups[1].Value,
+            System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AdjustToUniversal, out quando)) continue;
+        amostras.Add(new KeyValuePair<DateTime, double>(quando.ToLocalTime(),
+          double.Parse(m.Groups[2].Value,
+            System.Globalization.CultureInfo.InvariantCulture)));
+      }
+      fecharSessao();
+    } catch { }
+    return resultado;
   }
   public static double? FpsMediano(string log) {
     try {
@@ -376,6 +455,8 @@ class NavItem : Control {
 // card de port com arte em gradiente
 class CardPort : Control {
   public string Nome, Sub, Versao, Selo, FpsTexto, DataFps, AtualizadoTexto;
+  public string ShaderTexto = "", TempoTexto = "";
+  public int ShaderOk = -1; // 1 pronto, 0 falta compilar, -1 neutro
   public Color Cor1, Cor2;
   public BotaoPilula BotaoJogar;
   bool hover;
@@ -407,7 +488,7 @@ class CardPort : Control {
     g.Clear(Tema.Fundo);
     float fs = Math.Max(0.95f, Math.Min(1.5f, Math.Min(Width / 316f, Height / 260f)));
     int margem = (int)(20 * fs);
-    int arteH = (int)Math.Min(Height - 158 * fs, Math.Max(84 * fs, Height * 0.45));
+    int arteH = (int)Math.Min(Height - 196 * fs, Math.Max(62 * fs, Height * 0.42));
     var r = new Rectangle(0, 0, Width - 1, Height - 1);
     using (var caminho = Tema.Arredondado(r, (int)(10 * fs))) {
       using (var pincel = new SolidBrush(hover ? Tema.CartaoHover : Tema.Cartao))
@@ -456,6 +537,13 @@ class CardPort : Control {
     y += (int)(22 * fs);
     if (!string.IsNullOrEmpty(AtualizadoTexto))
       Texto(g, AtualizadoTexto, 9, false, Tema.Suave, margem, y, larguraTexto, 20 * fs, fs, false);
+    y += (int)(21 * fs);
+    if (!string.IsNullOrEmpty(ShaderTexto)) {
+      Color corShader = ShaderOk == 1 ? Color.FromArgb(80, 220, 140)
+        : ShaderOk == 0 ? Color.FromArgb(255, 176, 66) : Tema.Suave;
+      Texto(g, ShaderTexto + (string.IsNullOrEmpty(TempoTexto) ? "" : "   ·   " + TempoTexto),
+        9, true, corShader, margem, y, larguraTexto, 20 * fs, fs, false);
+    }
     if (!string.IsNullOrEmpty(FpsTexto)) {
       int bw = BotaoJogar != null ? BotaoJogar.Width : 118;
       Texto(g, FpsTexto, 10, true, Tema.Texto, margem + bw + 10,
@@ -473,6 +561,118 @@ class CardPort : Control {
       formato.FormatFlags = StringFormatFlags.NoWrap;
       g.DrawString(texto, fonte, pincel,
         new RectangleF(x, y, largura, altura), formato);
+    }
+  }
+}
+
+// Janela de informacao: detalhe do port (com grafico de FPS das
+// sessoes), comparador, notas da versao e tradutor de erro.
+class JanelaInfo : Form {
+  List<string[]> sessoesGrafico;
+  public JanelaInfo(string titulo, string texto, List<string[]> sessoes)
+      : this(titulo, texto, sessoes, 760) { }
+  public JanelaInfo(string titulo, string texto, List<string[]> sessoes, int largura) {
+    Text = titulo;
+    ClientSize = new Size(largura, sessoes != null && sessoes.Count > 0 ? 620 : 520);
+    MinimumSize = new Size(560, 380);
+    StartPosition = FormStartPosition.CenterScreen;
+    BackColor = Tema.Fundo;
+    ForeColor = Tema.Texto;
+    try {
+      string ico = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "vi.ico");
+      if (File.Exists(ico)) Icon = new Icon(ico);
+    } catch { }
+    var rotulo = new Label();
+    rotulo.Text = titulo;
+    rotulo.Font = Tema.F(16, true);
+    rotulo.ForeColor = Tema.Texto;
+    rotulo.Location = new Point(24, 16);
+    rotulo.AutoSize = true;
+    Controls.Add(rotulo);
+    int topoTexto = 58;
+    if (sessoes != null && sessoes.Count > 0) {
+      sessoesGrafico = sessoes;
+      var grafico = new Panel();
+      grafico.Location = new Point(24, 58);
+      grafico.Size = new Size(largura - 48, 190);
+      grafico.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+      grafico.BackColor = Tema.Cartao;
+      grafico.Paint += DesenharGrafico;
+      Controls.Add(grafico);
+      topoTexto = 262;
+    }
+    var caixa = new TextBox();
+    caixa.Multiline = true;
+    caixa.ReadOnly = true;
+    caixa.ScrollBars = ScrollBars.Vertical;
+    caixa.Location = new Point(24, topoTexto);
+    caixa.Size = new Size(largura - 48, ClientSize.Height - topoTexto - 76);
+    caixa.Anchor = AnchorStyles.Top | AnchorStyles.Bottom |
+      AnchorStyles.Left | AnchorStyles.Right;
+    caixa.BackColor = Color.FromArgb(10, 10, 13);
+    caixa.ForeColor = Tema.Texto;
+    caixa.BorderStyle = BorderStyle.None;
+    caixa.Font = new Font("Consolas", 10);
+    caixa.Text = texto;
+    caixa.SelectionStart = 0;
+    caixa.SelectionLength = 0;
+    Controls.Add(caixa);
+    var fechar = new Button();
+    fechar.Text = "Fechar";
+    fechar.Font = Tema.F(10.5f, true);
+    fechar.Size = new Size(140, 42);
+    fechar.Location = new Point(largura - 164, ClientSize.Height - 62);
+    fechar.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
+    fechar.BackColor = Tema.Roxo;
+    fechar.ForeColor = Color.White;
+    fechar.FlatStyle = FlatStyle.Flat;
+    fechar.Click += (s2, e2) => Close();
+    Controls.Add(fechar);
+  }
+  void DesenharGrafico(object sender, PaintEventArgs e) {
+    var g = e.Graphics;
+    Tema.Suavizar(g);
+    var painel = (Panel)sender;
+    int w = painel.Width, h = painel.Height;
+    double maximo = 30;
+    foreach (string[] ses in sessoesGrafico) {
+      double v;
+      if (double.TryParse(ses[1], System.Globalization.NumberStyles.Any,
+          System.Globalization.CultureInfo.InvariantCulture, out v))
+        maximo = Math.Max(maximo, v * 1.15);
+    }
+    // linha da meta: 30 de base + FG 2x = 60 exibidos
+    int yMeta = h - 34 - (int)((h - 64) * 30.0 / maximo);
+    using (var caneta = new Pen(Tema.Rosa, 1.5f)) {
+      caneta.DashStyle = System.Drawing.Drawing2D.DashStyle.Dash;
+      g.DrawLine(caneta, 16, yMeta, w - 16, yMeta);
+    }
+    using (var fonte = Tema.F(8.5f, true))
+    using (var pincel = new SolidBrush(Tema.Rosa))
+      g.DrawString("meta 30 de base (60 com FG 2x)", fonte, pincel, 18, yMeta - 18);
+    int n = sessoesGrafico.Count;
+    int larguraBarra = Math.Max(18, (w - 48) / Math.Max(1, n) - 10);
+    int passo = (w - 48) / Math.Max(1, n);
+    for (int i = 0; i < n; i++) {
+      double v = double.Parse(sessoesGrafico[i][1],
+        System.Globalization.CultureInfo.InvariantCulture);
+      int altura = (int)((h - 64) * v / maximo);
+      int x = 24 + i * passo + (passo - larguraBarra) / 2;
+      int y = h - 34 - altura;
+      using (var pincel = new SolidBrush(v >= 30
+          ? Color.FromArgb(80, 220, 140) : Tema.Dourado))
+        g.FillRectangle(pincel, x, y, larguraBarra, altura);
+      using (var fonte = Tema.F(8.5f, true))
+      using (var pincel = new SolidBrush(Tema.Texto))
+      using (var formato = new StringFormat()) {
+        formato.Alignment = StringAlignment.Center;
+        g.DrawString(v.ToString("0.0").Replace(".", ","), fonte, pincel,
+          new RectangleF(x - 8, y - 20, larguraBarra + 16, 18), formato);
+        string data = sessoesGrafico[i][0].Substring(8, 2) + "/" + sessoesGrafico[i][0].Substring(5, 2);
+        using (var pincel2 = new SolidBrush(Tema.Suave))
+          g.DrawString(data, fonte, pincel2,
+            new RectangleF(x - 8, h - 30, larguraBarra + 16, 18), formato);
+      }
     }
   }
 }
@@ -659,6 +859,18 @@ class Launcher : Form {
   JanelaProgresso janelaShaders;
   Process processoShaders;
   bool shadersCancelado;
+  // ordem dos cards (indices em Nomes), arrastando; salva na config
+  List<int> ordemCards = new List<int> { 0, 1, 2, 3, 4, 5 };
+  Dictionary<string, BotaoPilula> botaoNotas = new Dictionary<string, BotaoPilula>();
+  Dictionary<string, BotaoPilula> botaoShader = new Dictionary<string, BotaoPilula>();
+  Label rotuloDisco;
+  BotaoPilula botaoAvisos;
+  string portJogando;
+  DateTime inicioJogo = DateTime.MinValue;
+  Dictionary<string, DateTime> saveBaseline = new Dictionary<string, DateTime>();
+  List<string> filaShaders = new List<string>();
+  bool filaCancelada;
+  Action<string> aoTerminarShaders;
 
     string VersaoClancy() {
     try { return File.ReadAllText(Caminhos.ClancyDir + @"\VERSION").Trim(); } catch { return "?"; }
@@ -717,6 +929,12 @@ class Launcher : Form {
   }
   string[] Versoes() { return new[] { VersaoClancy(), VersaoBogdy(), VersaoVodka(), VersaoLarp(), VersaoVodkaOg(), VersaoLmb() }; }
 
+  void AbrirPort(string nome, string exe, string dir, string args) {
+    portJogando = nome;
+    inicioJogo = DateTime.Now;
+    FotografarSaves();
+    Abrir(exe, dir, args);
+  }
   void Abrir(string exe, string dir, string args) {
     try {
       var psi = new ProcessStartInfo(exe, args);
@@ -728,8 +946,17 @@ class Launcher : Form {
       MessageBox.Show("Nao consegui abrir: " + ex.Message, "GTA 6 - Ports");
     }
   }
+  static readonly object travaLog = new object();
   void Log(string msg) {
-    if (InvokeRequired) { BeginInvoke(new Action<string>(Log), msg); return; }
+    try {
+      lock (travaLog) File.AppendAllText(Path.Combine(
+        AppDomain.CurrentDomain.BaseDirectory, "launcher.log"),
+        DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  " + msg + "\r\n");
+    } catch { }
+    if (InvokeRequired) { if (IsHandleCreated) BeginInvoke(new Action<string>(LogUi), msg); return; }
+    LogUi(msg);
+  }
+  void LogUi(string msg) {
     if (logBox != null) logBox.AppendText(DateTime.Now.ToString("HH:mm:ss") + "  " + msg + "\r\n");
   }
   Label Rotulo(Control pai, string texto, int x, int y, float tamanho, bool negrito, Color cor) {
@@ -827,6 +1054,679 @@ class Launcher : Form {
     cards[indice].Invalidate();
   }
 
+
+  // ---------- melhorias 22/12: shaders, historico, tempo, PortWatch ----------
+  string PastaPort(string nome) { return Config.Pastas[nome]; }
+  string ExePort(string nome) {
+    if (nome == "Clancy") return Caminhos.ClancyDir + @"\Clancy Launcher.exe";
+    if (nome == "Bogdy") return Caminhos.BogdyDir + @"\victory-amd.exe";
+    if (nome == "larp-amd") return Caminhos.LarpDir + @"\bin\larp.exe";
+    if (nome == "larp-more-better") return Caminhos.LmbDir + @"\larp-launcher.exe";
+    if (nome == "VODKA (OG)") return Caminhos.VodkaOgDir + @"\vodka.exe";
+    return Caminhos.VodkaDir + @"\vodka.exe";
+  }
+  string CacheShaders(string nome) {
+    if (nome == "Clancy") return Caminhos.ClancyDir + @"\cache";
+    if (nome == "Bogdy") return Caminhos.LocalAppData + @"\VIctoryBogdy\bogdy-cache";
+    if (nome == "larp-amd") return Caminhos.LarpDir + @"\cache";
+    if (nome == "larp-more-better")
+      return Caminhos.LocalAppData + @"\larp-more-better\cache-v080-a";
+    if (nome == "VODKA (OG)")
+      return LerCaminhoJson(Caminhos.VodkaOgJson, "cacheDir",
+        Caminhos.AppData + @"\app.skuza.vodka\cache");
+    return LerCaminhoJson(Caminhos.VodkaJson, "cacheDir",
+      Caminhos.AppData + @"\app.vglalala.vodka-rdna\cache");
+  }
+  // 1 pronto, 0 falta compilar, -1 compila na 1a abertura (sem cache ainda)
+  int StatusShaders(string nome, out string texto) {
+    string faltando;
+    if (!PastaOk(nome, out faltando)) { texto = "não instalado"; return -1; }
+    if (nome == "larp-amd") {
+      // o log da preparacao diz se terminou ou parou no meio
+      string logPrep = Caminhos.LarpDir + @"\logs\prepare-shaders.log";
+      try {
+        if (File.Exists(logPrep)) {
+          string txt = File.ReadAllText(logPrep);
+          var matches = Regex.Matches(txt, @"PROGRESS\s+(\d+)\s*/\s*(\d+)");
+          if (matches.Count > 0) {
+            var ultimo = matches[matches.Count - 1];
+            int feito = int.Parse(ultimo.Groups[1].Value);
+            int total = int.Parse(ultimo.Groups[2].Value);
+            if (feito < total) {
+              texto = "⚠ falta compilar shaders (" +
+                (100L * feito / Math.Max(1, total)) + "% feito)";
+              return 0;
+            }
+          }
+        }
+      } catch { }
+    }
+    int arquivos;
+    DateTime cacheNovo = Util.MaisNovoEm(CacheShaders(nome), out arquivos);
+    DateTime exeNovo = File.Exists(ExePort(nome))
+      ? File.GetLastWriteTime(ExePort(nome)) : DateTime.MinValue;
+    bool pronto = arquivos >= 5 && (cacheNovo >= exeNovo.AddDays(-1) ||
+      nome == "Clancy" || nome == "larp-more-better");
+    if (pronto) { texto = "✓ shaders prontos"; return 1; }
+    if (nome == "Clancy" || nome == "larp-more-better") {
+      texto = "shaders: compila na 1ª abertura";
+      return -1;
+    }
+    texto = arquivos >= 5
+      ? "⚠ falta compilar shaders (cache de versão antiga)"
+      : "⚠ falta compilar shaders";
+    return 0;
+  }
+  string[] LogsDoPort(string nome) {
+    if (nome == "Clancy") return new[] {
+      Caminhos.ClancyDir + @"\logs\play.log", Caminhos.ClancyDir + @"\logs\play.log.err" };
+    if (nome == "Bogdy") {
+      try {
+        var logs = Directory.GetFiles(
+          Caminhos.LocalAppData + @"\VIctoryBogdy\amd-preload-v1\logs", "*-runtime.log");
+        Array.Sort(logs, (x, y) => File.GetLastWriteTime(y).CompareTo(File.GetLastWriteTime(x)));
+        return logs;
+      } catch { return new string[0]; }
+    }
+    if (nome == "VODKA-RDNA") return new[] {
+      Caminhos.AppData + @"\app.vglalala.vodka-rdna\logs\launcher.log" };
+    if (nome == "VODKA (OG)") return new[] {
+      Caminhos.AppData + @"\app.skuza.vodka\logs\launcher.log" };
+    if (nome == "larp-amd") return new[] {
+      Caminhos.LarpDir + @"\logs\play.log.err", Caminhos.LarpDir + @"\logs\play.log" };
+    return new[] {
+      Caminhos.LmbDir + @"\logs\play.log.err", Caminhos.LmbDir + @"\logs\play.log" };
+  }
+  // historico salvo: "yyyy-MM-dd HH:mm|fps|versao;..." (ultimas 12 sessoes)
+  List<string[]> Historico(string nome) {
+    var lista = new List<string[]>();
+    string salvo = Config.ExtraDe("hist:" + nome, "");
+    foreach (string parte in salvo.Split(';')) {
+      string[] campos = parte.Split('|');
+      if (campos.Length >= 2) lista.Add(new[] { campos[0], campos[1],
+        campos.Length > 2 ? campos[2] : "?" });
+    }
+    return lista;
+  }
+  void RegistrarHistorico() {
+    bool mudou = false;
+    foreach (string nome in Nomes) {
+      var porData = new Dictionary<string, string[]>();
+      foreach (string[] ses in Historico(nome)) porData[ses[0]] = ses;
+      foreach (string log in LogsDoPort(nome)) {
+        foreach (string[] ses in Util.FpsSessoes(log)) {
+          string[] existente;
+          if (!porData.TryGetValue(ses[0], out existente) || existente[2] == "?")
+            porData[ses[0]] = new[] { ses[0], ses[1],
+              existente != null ? existente[2] : "?" };
+        }
+      }
+      var lista = new List<string[]>(porData.Values);
+      lista.Sort((a, b) => string.Compare(a[0], b[0], StringComparison.Ordinal));
+      if (lista.Count > 12) lista = lista.GetRange(lista.Count - 12, 12);
+      var partes = new List<string>();
+      foreach (string[] ses in lista) partes.Add(string.Join("|", ses));
+      string novo = string.Join(";", partes.ToArray());
+      if (Config.ExtraDe("hist:" + nome, "") != novo) {
+        Config.Extra["hist:" + nome] = novo;
+        mudou = true;
+      }
+    }
+    if (mudou) { try { Config.Salvar(); } catch { } }
+  }
+  int TempoMinutos(string nome) {
+    int minutos;
+    return int.TryParse(Config.ExtraDe("tempo:" + nome, "0"), out minutos)
+      ? minutos : 0;
+  }
+  static string FormatarTempo(int minutos) {
+    if (minutos < 60) return minutos + " min jogados";
+    return (minutos / 60) + "h" + (minutos % 60).ToString("00") + " jogadas";
+  }
+  // tempo antigo estimado uma unica vez, dos timestamps dos logs
+  void EstimarTempoDosLogs() {
+    if (Config.ExtraDe("tempoLogs", "") == "1") return;
+    foreach (string nome in Nomes) {
+      int total = 0;
+      foreach (string log in LogsDoPort(nome))
+        foreach (string[] ses in Util.FpsSessoes(log)) {
+          int minutos;
+          if (int.TryParse(ses[2], out minutos)) total += minutos;
+        }
+      if (total > TempoMinutos(nome))
+        Config.Extra["tempo:" + nome] = total.ToString();
+    }
+    Config.Extra["tempoLogs"] = "1";
+    try { Config.Salvar(); } catch { }
+  }
+  void AtualizarCardsInfo() {
+    for (int i = 0; i < 6; i++) {
+      if (cards[i] == null) continue;
+      string textoShader;
+      cards[i].ShaderOk = StatusShaders(Nomes[i], out textoShader);
+      cards[i].ShaderTexto = textoShader;
+      int minutos = TempoMinutos(Nomes[i]);
+      cards[i].TempoTexto = minutos > 0 ? FormatarTempo(minutos) : "";
+      string pw = Config.ExtraDe("pw:" + Nomes[i], "");
+      if (pw != "") {
+        string[] partes = pw.Split('|');
+        if (partes.Length >= 2 && partes[0] != "fora")
+          cards[i].Selo = "#" + partes[0] + " · " + partes[1].Replace(".", ",") +
+            "% PORTWATCH";
+        else if (partes[0] == "fora")
+          cards[i].Selo = "FORA DO RANKING PORTWATCH";
+      }
+      cards[i].Invalidate();
+    }
+    if (rotuloDisco != null)
+      rotuloDisco.Text = "Espaço livre: C: " +
+        Util.FormatarBytes(Util.EspacoLivre(@"C:\")) + "   ·   D: " +
+        Util.FormatarBytes(Util.EspacoLivre(@"D:\"));
+  }
+  void DetalhePort(string nome) {
+    RegistrarHistorico();
+    var hist = Historico(nome);
+    string textoShader;
+    int shaderOk = StatusShaders(nome, out textoShader);
+    var sb = new StringBuilder();
+    sb.AppendLine(nome + "  ·  versão " + Versoes()[Array.IndexOf(Nomes, nome)]);
+    string pw = Config.ExtraDe("pw:" + nome, "");
+    if (pw != "") {
+      string[] partes = pw.Split('|');
+      sb.AppendLine(partes[0] == "fora"
+        ? "PortWatch: fora do ranking atual (dado de " +
+          (partes.Length > 2 ? partes[2] : "?") + ")"
+        : "PortWatch: #" + partes[0] + " com " + partes[1].Replace(".", ",") +
+          "% (dado de " + (partes.Length > 2 ? partes[2] : "?") + ")");
+    }
+    sb.AppendLine("Shaders: " + textoShader + "  (cache em " + CacheShaders(nome) + ")");
+    sb.AppendLine("Tempo jogado: " + FormatarTempo(TempoMinutos(nome)) +
+      " (sessões antigas estimadas dos logs; daqui pra frente o launcher mede)");
+    sb.AppendLine();
+    sb.AppendLine("Histórico de FPS (mediana do mundo aberto, draws > 3000):");
+    if (hist.Count == 0) sb.AppendLine("  sem medição ainda nos logs.");
+    for (int i = hist.Count - 1; i >= 0; i--) {
+      DateTime quando;
+      string data = hist[i][0];
+      if (DateTime.TryParseExact(hist[i][0], "yyyy-MM-dd HH:mm",
+          System.Globalization.CultureInfo.InvariantCulture,
+          System.Globalization.DateTimeStyles.None, out quando))
+        data = quando.ToString("dd/MM/yyyy HH:mm");
+      sb.AppendLine("  " + data + "   " + hist[i][1].Replace(".", ",") +
+        " FPS de base   (versão " +
+        (hist[i][2] == "?" ? "não registrada" : hist[i][2]) + ")");
+    }
+    sb.AppendLine();
+    sb.AppendLine("Meta: 30 FPS de base + frame generation 2x = 60 exibidos.");
+    new JanelaInfo(nome + " - histórico", sb.ToString(), hist).Show(this);
+  }
+  void Comparador() {
+    RegistrarHistorico();
+    var linhas = new List<string[]>();
+    string[] versoes = Versoes();
+    for (int i = 0; i < 6; i++) {
+      var hist = Historico(Nomes[i]);
+      string ultima = "sem medição", data = "-", versaoMedida = "-";
+      if (hist.Count > 0) {
+        ultima = hist[hist.Count - 1][1].Replace(".", ",") + " FPS";
+        DateTime quando;
+        data = DateTime.TryParseExact(hist[hist.Count - 1][0], "yyyy-MM-dd HH:mm",
+            System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out quando)
+          ? quando.ToString("dd/MM HH:mm") : hist[hist.Count - 1][0];
+        versaoMedida = hist[hist.Count - 1][2] == "?"
+          ? "não registrada" : hist[hist.Count - 1][2];
+      }
+      string pw = Config.ExtraDe("pw:" + Nomes[i], "");
+      string pwTexto = "-";
+      if (pw != "") {
+        string[] partes = pw.Split('|');
+        pwTexto = partes[0] == "fora" ? "fora do ranking"
+          : "#" + partes[0] + " (" + partes[1].Replace(".", ",") + "%)";
+      }
+      linhas.Add(new[] { Nomes[i], versoes[i], ultima, data, versaoMedida,
+        hist.Count.ToString(), FormatarTempo(TempoMinutos(Nomes[i])), pwTexto,
+        hist.Count > 0 ? hist[hist.Count - 1][1] : "0" });
+    }
+    linhas.Sort((a, b) => double.Parse(b[8],
+      System.Globalization.CultureInfo.InvariantCulture).CompareTo(
+      double.Parse(a[8], System.Globalization.CultureInfo.InvariantCulture)));
+    var sb = new StringBuilder();
+    sb.AppendLine("Comparação honesta: FPS médio (mediana do mundo aberto) da");
+    sb.AppendLine("última sessão registrada de cada port, com data e versão");
+    sb.AppendLine("da medição. Rotas diferentes mudam o número; para comparar");
+    sb.AppendLine("de verdade, jogue a mesma rota em cada um.");
+    sb.AppendLine();
+    sb.AppendLine(string.Format("{0,-18} {1,-12} {2,-12} {3,-12} {4,-15} {5,-8} {6,-16} {7}",
+      "Port", "Versão", "Última média", "Medido em", "Versão medida",
+      "Sessões", "Tempo jogado", "PortWatch"));
+    sb.AppendLine(new string('-', 118));
+    foreach (string[] l in linhas)
+      sb.AppendLine(string.Format("{0,-18} {1,-12} {2,-12} {3,-12} {4,-15} {5,-8} {6,-16} {7}",
+        l[0], l[1], l[2], l[3], l[4], l[5], l[6], l[7]));
+    sb.AppendLine();
+    sb.AppendLine("Meta: 30 FPS de base + FG 2x = 60 exibidos.");
+    new JanelaInfo("Comparador de ports", sb.ToString(), null, 1040).Show(this);
+  }
+  // ranking do PortWatch (data/community.json): builds em teste, com
+  // todas as partes medidas, nota do Lab; guarda o ultimo dado bom
+  void BuscarPortWatch() {
+    try {
+      string json = Util.BaixarTexto("https://portwatch-vi.xyz/data/community.json");
+      string atualizado = Regex.Match(json, "\"updated\"\\s*:\\s*\"([^\"]+)\"").Groups[1].Value;
+      DateTime quando;
+      string dataTexto = DateTime.TryParse(atualizado,
+          System.Globalization.CultureInfo.InvariantCulture,
+          System.Globalization.DateTimeStyles.AdjustToUniversal, out quando)
+        ? quando.ToLocalTime().ToString("dd/MM HH:mm") : DateTime.Now.ToString("dd/MM HH:mm");
+      var builds = new List<string[]>(); // id, score, testers
+      var inicios = new List<KeyValuePair<string, int>>();
+      foreach (Match m in Regex.Matches(json, "(?m)^    \"([a-z0-9-]+)\": \\{"))
+        inicios.Add(new KeyValuePair<string, int>(m.Groups[1].Value, m.Index));
+      var porId = new Dictionary<string, string[]>();
+      for (int i = 0; i < inicios.Count; i++) {
+        int ini = inicios[i].Value;
+        int fim = i + 1 < inicios.Count ? inicios[i + 1].Value : json.Length;
+        string trecho = json.Substring(ini, fim - ini);
+        string status = Regex.Match(trecho, "\"status\"\\s*:\\s*\"([^\"]+)\"").Groups[1].Value;
+        var mlab = Regex.Match(trecho, "\"lab\"\\s*:\\s*\\{[^}]*\"score\"\\s*:\\s*([\\d.]+)");
+        var mtest = Regex.Match(trecho, "\"testers\"\\s*:\\s*(\\d+)");
+        var mneed = Regex.Match(trecho, "\"need\"\\s*:\\s*\\{([^}]+)\\}");
+        bool completo = mneed.Success &&
+          !Regex.IsMatch(mneed.Groups[1].Value, ":\\s*[1-9]");
+        int testers = mtest.Success ? int.Parse(mtest.Groups[1].Value) : 0;
+        string score = mlab.Success ? mlab.Groups[1].Value : "0";
+        porId[inicios[i].Key] = new[] { status, score, testers.ToString() };
+        if (status == "testing" && completo && testers >= 10)
+          builds.Add(new[] { inicios[i].Key, score, testers.ToString() });
+      }
+      builds.Sort((a, b) => {
+        int c = double.Parse(b[1], System.Globalization.CultureInfo.InvariantCulture)
+          .CompareTo(double.Parse(a[1], System.Globalization.CultureInfo.InvariantCulture));
+        return c != 0 ? c : int.Parse(b[2]).CompareTo(int.Parse(a[2]));
+      });
+      var ids = new Dictionary<string, string> {
+        { "Clancy", "clancy-larp" }, { "Bogdy", "victory-bogdy" },
+        { "VODKA-RDNA", "vodka-rdna" }, { "larp-amd", "larp-amd" },
+        { "VODKA (OG)", "vodka" }, { "larp-more-better", "larp-more-better" } };
+      foreach (var kv in ids) {
+        int posicao = builds.FindIndex(b => b[0] == kv.Value);
+        if (posicao >= 0)
+          Config.Extra["pw:" + kv.Key] = (posicao + 1) + "|" +
+            builds[posicao][1] + "|" + dataTexto;
+        else
+          Config.Extra["pw:" + kv.Key] = "fora|-|" + dataTexto;
+      }
+      try { Config.Salvar(); } catch { }
+      Log("PortWatch atualizado (dado de " + dataTexto + ").");
+      BeginInvoke(new Action(AtualizarCardsInfo));
+    } catch (Exception ex) {
+      Log("PortWatch: nao consegui buscar (" + MensagemAmigavel(ex) +
+        "); mostrando o ultimo dado salvo.");
+    }
+  }
+  // driver da GPU: se mudar, vale recompilar os shaders
+  void ConferirDriver() {
+    try {
+      var psi = new ProcessStartInfo("powershell.exe",
+        "-NoProfile -Command \"Get-CimInstance Win32_VideoController | " +
+        "Where-Object { $_.Name -like '*Radeon*' } | " +
+        "Select-Object -First 1 -ExpandProperty DriverVersion\"");
+      psi.UseShellExecute = false;
+      psi.CreateNoWindow = true;
+      psi.RedirectStandardOutput = true;
+      using (var processo = Process.Start(psi)) {
+        string versao = processo.StandardOutput.ReadToEnd().Trim();
+        processo.WaitForExit(15000);
+        if (versao == "") return;
+        string anterior = Config.ExtraDe("driver", "");
+        Config.Extra["driver"] = versao;
+        try { Config.Salvar(); } catch { }
+        if (anterior != "" && anterior != versao) {
+          Log("Driver da GPU mudou: " + anterior + " -> " + versao + ".");
+          BeginInvoke(new Action(() => {
+            var resposta = MessageBox.Show(
+              "O driver da placa de vídeo mudou (" + anterior + " -> " + versao + ").\r\n\r\n" +
+              "Vale recompilar os shaders dos ports, senão a primeira abertura " +
+              "de cada um pode demorar ou travar compilando.\r\n\r\n" +
+              "Abrir a fila de compilação de shaders agora?",
+              "Driver novo detectado", MessageBoxButtons.YesNo,
+              MessageBoxIcon.Information);
+            if (resposta == DialogResult.Yes) CompilarShadersTodos();
+          }));
+        }
+      }
+    } catch { }
+  }
+  // aviso de versao nova mesmo com o launcher fechado: tarefa agendada
+  // do Windows roda o proprio exe com --checar-versoes a cada 6 horas
+  void GarantirTarefaAvisos() {
+    try {
+      if (Config.ExtraDe("avisos", "ligado") != "ligado") return;
+      string exe = Application.ExecutablePath;
+      // recria sempre: garante caminho do exe atual e tarefa habilitada
+      string inicio = DateTime.Now.AddMinutes(2).ToString("HH:mm");
+      var psi = new ProcessStartInfo("schtasks.exe",
+        "/create /tn \"GTA6-Ports-AvisoVersao\" /sc minute /mo 360 /st " +
+        inicio + " /f /tr \"\\\"" + exe + "\\\" --checar-versoes\"");
+      psi.UseShellExecute = false;
+      psi.CreateNoWindow = true;
+      psi.RedirectStandardOutput = true;
+      psi.RedirectStandardError = true;
+      using (var processo = Process.Start(psi)) {
+        processo.StandardOutput.ReadToEnd();
+        processo.WaitForExit(10000);
+      }
+      psi = new ProcessStartInfo("schtasks.exe",
+        "/change /tn \"GTA6-Ports-AvisoVersao\" /enable");
+      psi.UseShellExecute = false;
+      psi.CreateNoWindow = true;
+      psi.RedirectStandardOutput = true;
+      psi.RedirectStandardError = true;
+      using (var processo = Process.Start(psi)) {
+        processo.StandardOutput.ReadToEnd();
+        processo.WaitForExit(10000);
+        if (processo.ExitCode == 0)
+          Log("Avisos de versao nova ligados (tarefa do Windows a cada 6h, " +
+            "mesmo com o launcher fechado).");
+      }
+    } catch { }
+  }
+  void AlternarAvisos() {
+    bool ligado = Config.ExtraDe("avisos", "ligado") == "ligado";
+    Config.Extra["avisos"] = ligado ? "desligado" : "ligado";
+    try { Config.Salvar(); } catch { }
+    if (ligado) {
+      try {
+        var psi = new ProcessStartInfo("schtasks.exe",
+          "/delete /tn \"GTA6-Ports-AvisoVersao\" /f");
+        psi.UseShellExecute = false;
+        psi.CreateNoWindow = true;
+        Process.Start(psi);
+      } catch { }
+      Log("Avisos de versao nova desligados.");
+    } else {
+      new Thread(GarantirTarefaAvisos).Start();
+      Log("Avisos de versao nova ligados.");
+    }
+    AtualizarBotaoAvisos();
+  }
+  void AtualizarBotaoAvisos() {
+    if (botaoAvisos == null) return;
+    bool ligado = Config.ExtraDe("avisos", "ligado") == "ligado";
+    botaoAvisos.Text = ligado ? "Avisos de versão: ligados" : "Avisos de versão: desligados";
+    botaoAvisos.CorFundo = ligado ? Tema.Roxo : Color.FromArgb(60, 60, 74);
+    botaoAvisos.Invalidate();
+  }
+  // tradutor de erro: le o fim do log e explica em portugues
+  void TraduzirErro(string nome, bool automatico) {
+    string logArquivo = null;
+    DateTime maisNovo = DateTime.MinValue;
+    foreach (string log in LogsDoPort(nome)) {
+      if (log != null && File.Exists(log) &&
+          File.GetLastWriteTime(log) > maisNovo) {
+        maisNovo = File.GetLastWriteTime(log);
+        logArquivo = log;
+      }
+    }
+    if (logArquivo == null) {
+      if (!automatico) MessageBox.Show("Nenhum log encontrado do " + nome + ".",
+        "Tradutor de erro");
+      return;
+    }
+    string txt = "";
+    try {
+      using (var fs = File.OpenRead(logArquivo)) {
+        long inicio = Math.Max(0, fs.Length - 512 * 1024);
+        fs.Seek(inicio, SeekOrigin.Begin);
+        using (var sr = new StreamReader(fs)) txt = sr.ReadToEnd();
+      }
+    } catch { }
+    txt = Regex.Replace(txt, "\x1b\\[[0-9;]*m", "");
+    string baixo = txt.ToLowerInvariant();
+    var achados = new List<string>();
+    Action<string, string, string> conferir = (padrao, titulo, oQueFazer) => {
+      if (Regex.IsMatch(baixo, padrao)) achados.Add(titulo + "\r\n  -> " + oQueFazer);
+    };
+    conferir(@"device (removed|hung|lost)|dxgi_error_device|d3d12.*(error|removed)",
+      "A placa de vídeo / Direct3D12 caiu (device removed/hung).",
+      "Feche o jogo, prepare os shaders de novo (aba Atualizações) e tente " +
+      "o preset Equilibrado. Se repetir, o driver pode ter travado: reinicie o PC.");
+    conferir(@"out of memory|outofmemory|bad_alloc|vram|commit.*(limit|exceeded)",
+      "Faltou memória (RAM ou VRAM).",
+      "Feche programas pesados, baixe a densidade (preset Desempenho 60) " +
+      "e a distância de desenho.");
+    conferir(@"shader.*(compil|error|fail)|pipeline.*(fail|error)",
+      "Erro compilando shaders/pipelines.",
+      "Use Preparar shaders na aba Atualizações e espere terminar antes de jogar.");
+    conferir(@"0xe06d7363|unhandled exception|exception.*not handled|crash|fatal",
+      "O jogo fechou com uma exceção não tratada (crash).",
+      "Tente abrir de novo; se repetir no mesmo lugar, troque de port ou " +
+      "volte o preset para Equilibrado. Atualizar o port também pode corrigir.");
+    conferir(@"file not found|no such file|cannot find|missing.*\.(dll|rpf|exe)",
+      "Faltou um arquivo do jogo ou do port.",
+      "Confira a aba Pastas (Verificar tudo) e se a pasta do jogo está certa.");
+    conferir(@"access (is )?denied|permission denied|0x80070005",
+      "O Windows negou acesso a um arquivo.",
+      "Feche o jogo e o launcher do port, e veja se o antivírus não " +
+      "quarentenou algum arquivo do port.");
+    conferir(@"truekeys|native_keys",
+      "O mod de teclado/mouse (truekeys) apareceu no log.",
+      "Ele quebra o controle no Clancy; mantenha native_keys desligado.");
+    conferir(@"dlss|ngx|frame generation.*(fail|error)",
+      "Problema com DLSS/geração de quadros.",
+      "Na sua AMD, use FSR + FG FSR (preset Equilibrado já faz isso).");
+    bool fechouNormal = baixo.Contains("title: ending (suspended)") ||
+      baixo.Contains("play finished");
+    if (automatico && achados.Count == 0) return;
+    if (automatico && fechouNormal &&
+        !Regex.IsMatch(baixo, @"0xe06d7363|device (removed|hung|lost)|fatal|crash"))
+      return;
+    var sb = new StringBuilder();
+    sb.AppendLine("Port: " + nome);
+    sb.AppendLine("Log: " + logArquivo);
+    sb.AppendLine("Última escrita: " + maisNovo.ToString("dd/MM/yyyy HH:mm"));
+    sb.AppendLine();
+    if (achados.Count == 0) {
+      sb.AppendLine("Não achei um erro conhecido no fim do log.");
+      sb.AppendLine(fechouNormal
+        ? "Parece que o jogo fechou normalmente."
+        : "Se ele fechou sozinho, tente abrir de novo e me mande o log.");
+    } else {
+      sb.AppendLine("O que deu errado:");
+      foreach (string a in achados) sb.AppendLine("• " + a);
+    }
+    sb.AppendLine();
+    sb.AppendLine("Últimas linhas do log:");
+    string[] linhas = txt.Split('\n');
+    int comeco = Math.Max(0, linhas.Length - 25);
+    for (int i = comeco; i < linhas.Length; i++)
+      if (linhas[i].Trim() != "") sb.AppendLine(linhas[i].Trim());
+    new JanelaInfo("Tradutor de erro - " + nome, sb.ToString(), null).Show(this);
+  }
+  // presets de graficos: Qualidade / Equilibrado / Desempenho 60
+  void AplicarPreset(string preset) {
+    if (Util.JogoAberto()) {
+      MessageBox.Show("O jogo está aberto. Feche o jogo antes de mudar as configurações.",
+        "GTA 6 - Ports");
+      return;
+    }
+    string port = portGraficoAtual;
+    var valores = new Dictionary<string, string>();
+    // chave = rotulo do campo na aba Graficos
+    if (preset == "Qualidade") {
+      valores["Console"] = "series-x";
+      valores["Preset grafico"] = "ultra";
+      valores["Upscaler FSR"] = "fsr quality";
+      valores["Upscaler"] = "fsr";
+      valores["Modo do upscaler"] = "quality";
+      valores["Geracao de quadros"] = port == "Clancy" ? "fsr 2x" : "2x";
+      valores["Gerador (FSR/XeSS)"] = "fsr";
+      valores["Versao do FSR"] = port == "Bogdy" ? "4" : "4";
+      valores["Detalhe de textura"] = "full";
+      valores["Pedestres"] = "75%";
+      valores["Transito"] = "75%";
+      valores["Distancia de desenho"] = "75%";
+    } else if (preset == "Equilibrado") {
+      valores["Console"] = "series-s";
+      valores["Preset grafico"] = "medium";
+      valores["Upscaler FSR"] = "fsr balanced";
+      valores["Upscaler"] = "fsr";
+      valores["Modo do upscaler"] = "balanced";
+      valores["Geracao de quadros"] = port == "Clancy" ? "fsr 2x" : "2x";
+      valores["Gerador (FSR/XeSS)"] = "fsr";
+      valores["Versao do FSR"] = "4";
+      valores["Detalhe de textura"] = port == "Bogdy" ? "default" : "1 level down";
+      valores["Pedestres"] = "50%";
+      valores["Transito"] = "50%";
+      valores["Distancia de desenho"] = "50%";
+    } else { // Desempenho 60: mira 30 de base + FG 2x
+      valores["Console"] = "series-s";
+      valores["Preset grafico"] = "low";
+      valores["Upscaler FSR"] = "fsr performance";
+      valores["Upscaler"] = "fsr";
+      valores["Modo do upscaler"] = "performance";
+      valores["Geracao de quadros"] = port == "Clancy" ? "fsr 2x" : "2x";
+      valores["Gerador (FSR/XeSS)"] = "fsr";
+      valores["Versao do FSR"] = "4";
+      valores["Detalhe de textura"] = "2 levels down";
+      valores["Pedestres"] = "35%";
+      valores["Transito"] = "35%";
+      valores["Distancia de desenho"] = "35%";
+      valores["Limite de FPS"] = "60";
+    }
+    if (port == "larp-amd") {
+      valores.Clear();
+      valores["Versao do FSR FG"] = "4.0";
+      valores["Limite de FPS"] = preset == "Desempenho 60" ? "60" : "default";
+    }
+    int aplicados = 0;
+    foreach (Campo c in camposPorPort[port]) {
+      string valor;
+      if (!valores.TryGetValue(c.Rotulo, out valor)) continue;
+      if (Array.IndexOf(c.Opcoes, valor) < 0) continue;
+      c.Combo.Text = valor;
+      aplicados++;
+    }
+    // ray tracing onde a chave e conhecida
+    try {
+      if (port == "Bogdy" && File.Exists(Caminhos.BogdySettings))
+        Util.EscreverIni(Caminhos.BogdySettings, "ray_tracing",
+          preset == "Desempenho 60" ? "off" : "on");
+      if (port == "larp-more-better" && File.Exists(Caminhos.LmbToml)) {
+        Util.EscreverIni(Caminhos.LmbToml, "rt_ultra",
+          preset == "Qualidade" ? "\"on\"" : "\"off\"");
+        Util.EscreverIni(Caminhos.LmbToml, "fg_backend", "\"fsr\"");
+        Util.EscreverIni(Caminhos.LmbToml, "fg_multiplier", "\"2x\"");
+      }
+    } catch { }
+    SalvarGraficos();
+    Log("Preset " + preset + " aplicado no " + port + " (" + aplicados +
+      " ajustes). Sem backup de config (regra: so save tem backup).");
+  }
+  Dictionary<string, string> PastasSave() {
+    return new Dictionary<string, string> {
+      { "Clancy", Caminhos.ClancyDir + @"\data\7952987A\saves" },
+      { "Bogdy", Caminhos.LocalAppData + @"\VIctoryBogdy\data\7952987A\saves" },
+      { "VODKA-RDNA", Caminhos.JogoDir + @"\data\7952987A\saves" },
+      { "larp-amd", Caminhos.LarpDir + @"\data\7952987A\saves" },
+      { "VODKA (OG)", Caminhos.VodkaOgDir + @"\data\7952987A\saves" },
+      { "larp-more-better", Caminhos.LmbDir + @"\data\7952987A\saves" },
+      { "save-mestre", Caminhos.JogoDir + @"\save-mestre\7952987A\saves" }
+    };
+  }
+  static DateTime SaveMaisNovoEm(string pasta) {
+    DateTime maisNovo = DateTime.MinValue;
+    try {
+      if (!Directory.Exists(pasta)) return maisNovo;
+      foreach (string f in Directory.GetFiles(pasta, "*", SearchOption.AllDirectories)) {
+        DateTime t = File.GetLastWriteTime(f);
+        if (t > maisNovo) maisNovo = t;
+      }
+    } catch { }
+    return maisNovo;
+  }
+  void FotografarSaves() {
+    saveBaseline.Clear();
+    foreach (var kv in PastasSave()) saveBaseline[kv.Key] = SaveMaisNovoEm(kv.Value);
+  }
+  // save automatico ao fechar o jogo, com conflito perguntado
+  void SaveAutomatico() {
+    try {
+      var mudaram = new List<string>();
+      foreach (var kv in PastasSave()) {
+        if (kv.Key == "save-mestre") continue;
+        DateTime antes;
+        if (!saveBaseline.TryGetValue(kv.Key, out antes)) antes = DateTime.MinValue;
+        DateTime agora = SaveMaisNovoEm(kv.Value);
+        if (agora > antes.AddSeconds(20)) mudaram.Add(kv.Key);
+      }
+      if (mudaram.Count == 0) return;
+      if (mudaram.Count == 1) {
+        string fonte = mudaram[0];
+        var resposta = MessageBox.Show(
+          "O save do " + fonte + " mudou nessa sessão.\r\n\r\n" +
+          "Sincronizar para os outros ports e o save-mestre agora?\r\n" +
+          "(backup do save é feito antes de trocar; save mais novo de " +
+          "outro port nunca é sobrescrito)",
+          "Save automático", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+        if (resposta == DialogResult.Yes)
+          new Thread(() => SincronizarSaveDe(fonte)).Start();
+        else Log("Save automatico: sincronizacao recusada por voce.");
+      } else {
+        var sb = new StringBuilder();
+        sb.AppendLine("Mais de um save mudou, então não vou decidir sozinho:");
+        foreach (string nome in mudaram)
+          sb.AppendLine("• " + nome + ": " +
+            SaveMaisNovoEm(PastasSave()[nome]).ToString("dd/MM HH:mm:ss"));
+        sb.AppendLine();
+        sb.AppendLine("Use a aba Save para sincronizar o mais novo, ou me peça.");
+        MessageBox.Show(sb.ToString(), "Save automático - conflito",
+          MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        Log("Save automatico: conflito entre " + string.Join(", ", mudaram.ToArray()) +
+          "; nada sobrescrito.");
+      }
+    } catch (Exception ex) { Log("Save automatico: ERRO - " + ex.Message); }
+  }
+  void AoAbrirJogo() {
+    FotografarSaves();
+    if (inicioJogo == DateTime.MinValue) inicioJogo = DateTime.Now;
+  }
+  void AoFecharJogo() {
+    MostrarFps();
+    RegistrarHistorico();
+    AtualizarCardsInfo();
+    Log("Jogo fechou: FPS medio recalculado dos logs.");
+    if (portJogando != null && inicioJogo != DateTime.MinValue) {
+      int minutos = (int)Math.Round((DateTime.Now - inicioJogo).TotalMinutes);
+      if (minutos >= 1) {
+        Config.Extra["tempo:" + portJogando] =
+          (TempoMinutos(portJogando) + minutos).ToString();
+        // versao da sessao no historico
+        var hist = Historico(portJogando);
+        if (hist.Count > 0 && hist[hist.Count - 1][2] == "?") {
+          hist[hist.Count - 1][2] =
+            Versoes()[Array.IndexOf(Nomes, portJogando)];
+          var partes = new List<string>();
+          foreach (string[] ses in hist) partes.Add(string.Join("|", ses));
+          Config.Extra["hist:" + portJogando] = string.Join(";", partes.ToArray());
+        }
+        try { Config.Salvar(); } catch { }
+        Log(portJogando + ": sessao de " + minutos + " min registrada (" +
+          FormatarTempo(TempoMinutos(portJogando)) + " no total).");
+        AtualizarCardsInfo();
+      }
+      string nome = portJogando;
+      portJogando = null;
+      inicioJogo = DateTime.MinValue;
+      TraduzirErro(nome, true);
+    } else {
+      inicioJogo = DateTime.MinValue;
+    }
+    SaveAutomatico();
+    FotografarSaves();
+  }
+
   // ---------- pagina Jogar ----------
   Panel PaginaJogar() {
     var p = new Panel();
@@ -847,8 +1747,8 @@ class Launcher : Form {
       "AMD experimental · FSR",
       "build única RX 6000+ · F10 / F9"
     };
-    string[] selos = { "MAIS RÁPIDO", "TOP 4 · PORTWATCH", "TOP 5 · PORTWATCH",
-      "AMD", "TOP 2 · PORTWATCH", "TOP 3 · PORTWATCH" };
+    string[] selos = { "PORTWATCH", "PORTWATCH", "PORTWATCH",
+      "AMD", "PORTWATCH", "PORTWATCH" };
     Color[,] cores = {
       { Color.FromArgb(124, 58, 237), Color.FromArgb(255, 45, 120) },
       { Color.FromArgb(255, 122, 26), Color.FromArgb(214, 40, 57) },
@@ -858,12 +1758,12 @@ class Launcher : Form {
       { Color.FromArgb(16, 185, 129), Color.FromArgb(232, 190, 84) }
     };
     EventHandler[] cliques = {
-      (s, e) => Abrir(Caminhos.ClancyDir + @"\Clancy Launcher.exe", Caminhos.ClancyDir, ""),
-      (s, e) => Abrir("cmd.exe", Caminhos.BogdyDir, @"/c """ + Caminhos.BogdyDir + @"\ABRIR-BOGDY.cmd"""),
-      (s, e) => Abrir(Caminhos.VodkaDir + @"\vodka-launcher.exe", Caminhos.VodkaDir, ""),
-      (s, e) => Abrir("cmd.exe", Caminhos.LarpDir, @"/c """ + Caminhos.LarpDir + @"\series-s.cmd"""),
-      (s, e) => Abrir(Caminhos.VodkaOgDir + @"\vodka-launcher.exe", Caminhos.VodkaOgDir, ""),
-      (s, e) => Abrir(Caminhos.LmbDir + @"\larp-launcher.exe", Caminhos.LmbDir, "")
+      (s, e) => AbrirPort("Clancy", Caminhos.ClancyDir + @"\Clancy Launcher.exe", Caminhos.ClancyDir, ""),
+      (s, e) => AbrirPort("Bogdy", "cmd.exe", Caminhos.BogdyDir, @"/c """ + Caminhos.BogdyDir + @"\ABRIR-BOGDY.cmd"""),
+      (s, e) => AbrirPort("VODKA-RDNA", Caminhos.VodkaDir + @"\vodka-launcher.exe", Caminhos.VodkaDir, ""),
+      (s, e) => AbrirPort("larp-amd", "cmd.exe", Caminhos.LarpDir, @"/c """ + Caminhos.LarpDir + @"\series-s.cmd"""),
+      (s, e) => AbrirPort("VODKA (OG)", Caminhos.VodkaOgDir + @"\vodka-launcher.exe", Caminhos.VodkaOgDir, ""),
+      (s, e) => AbrirPort("larp-more-better", Caminhos.LmbDir + @"\larp-launcher.exe", Caminhos.LmbDir, "")
     };
     string[] versoes = Versoes();
     for (int i = 0; i < 6; i++) {
@@ -909,6 +1809,7 @@ class Launcher : Form {
         card.BotaoJogar.AoClicar = () => BaixarPort(nomePort);
       }
       cards[i] = card;
+      LigarArrasto(card, nomePort);
       p.Controls.Add(card);
     }
     var fps = new BotaoPilula();
@@ -916,11 +1817,91 @@ class Launcher : Form {
     fps.CorFundo = Color.FromArgb(36, 37, 44);
     fps.Size = new Size(260, 42);
     fps.Location = new Point(36, 662);
-    fps.Click += (s, e) => MostrarFps();
+    fps.Name = "recalcularFps";
+    fps.Click += (s, e) => { MostrarFps(); RegistrarHistorico(); AtualizarCardsInfo(); };
     p.Controls.Add(fps);
-    Rotulo(p, "Média do mundo aberto nos logs de cada port, salva no launcher.",
-      316, 674, 9.5f, false, Tema.Suave);
+    var comparar = new BotaoPilula();
+    comparar.Name = "comparar";
+    comparar.Text = "Comparar ports";
+    comparar.CorFundo = Tema.Roxo;
+    comparar.Size = new Size(220, 42);
+    comparar.Location = new Point(316, 662);
+    comparar.Click += (s, e) => Comparador();
+    p.Controls.Add(comparar);
+    var traduzir = new BotaoPilula();
+    traduzir.Name = "traduzirErro";
+    traduzir.Text = "Traduzir último erro";
+    traduzir.CorFundo = Color.FromArgb(36, 37, 44);
+    traduzir.Size = new Size(260, 42);
+    traduzir.Location = new Point(556, 662);
+    traduzir.Click += (s, e) => {
+      string nome = portJogando;
+      if (nome == null) {
+        DateTime maisNovo = DateTime.MinValue;
+        foreach (string candidato in Nomes)
+          foreach (string log in LogsDoPort(candidato))
+            if (log != null && File.Exists(log) &&
+                File.GetLastWriteTime(log) > maisNovo) {
+              maisNovo = File.GetLastWriteTime(log);
+              nome = candidato;
+            }
+      }
+      if (nome != null) TraduzirErro(nome, false);
+    };
+    p.Controls.Add(traduzir);
+    Rotulo(p, "Clique num card: histórico de FPS. Arraste: reordenar.",
+      836, 674, 9.5f, false, Tema.Suave);
     return p;
+  }
+  // arrastar o card reordena (ordem salva); clique sem arrastar abre o detalhe
+  void LigarArrasto(CardPort card, string nome) {
+    Point comeco = Point.Empty;
+    Point posicaoOriginal = Point.Empty;
+    bool arrastando = false;
+    card.MouseDown += (s, e) => {
+      if (e.Button != MouseButtons.Left) return;
+      comeco = e.Location;
+      posicaoOriginal = card.Location;
+      arrastando = false;
+      card.BringToFront();
+    };
+    card.MouseMove += (s, e) => {
+      if (e.Button != MouseButtons.Left) return;
+      int dx = e.Location.X - comeco.X, dy = e.Location.Y - comeco.Y;
+      if (!arrastando && Math.Abs(dx) + Math.Abs(dy) < 8) return;
+      arrastando = true;
+      card.Location = new Point(posicaoOriginal.X + dx, posicaoOriginal.Y + dy);
+    };
+    card.MouseUp += (s, e) => {
+      if (e.Button != MouseButtons.Left) return;
+      if (!arrastando) { DetalhePort(nome); return; }
+      arrastando = false;
+      // posicao nova = card mais perto do centro do arrastado
+      Point centro = new Point(card.Left + card.Width / 2, card.Top + card.Height / 2);
+      int indiceArrastado = Array.IndexOf(Nomes, nome);
+      int posicaoAtual = ordemCards.IndexOf(indiceArrastado);
+      int melhorPosicao = posicaoAtual;
+      long melhorDistancia = long.MaxValue;
+      for (int pos = 0; pos < 6; pos++) {
+        CardPort outro = cards[ordemCards[pos]];
+        if (outro == card) continue;
+        long ddx = outro.Left + outro.Width / 2 - centro.X;
+        long ddy = outro.Top + outro.Height / 2 - centro.Y;
+        long distancia = ddx * ddx + ddy * ddy;
+        if (distancia < melhorDistancia) {
+          melhorDistancia = distancia;
+          melhorPosicao = pos;
+        }
+      }
+      ordemCards.RemoveAt(posicaoAtual);
+      ordemCards.Insert(melhorPosicao, indiceArrastado);
+      var nomesOrdem = new List<string>();
+      foreach (int idx in ordemCards) nomesOrdem.Add(Nomes[idx]);
+      Config.Extra["ordem"] = string.Join(",", nomesOrdem.ToArray());
+      try { Config.Salvar(); } catch { }
+      Log("Ordem dos cards: " + string.Join(", ", nomesOrdem.ToArray()));
+      AplicarEscala();
+    };
   }
   void MostrarFps() {
     string bogdyLog = null;
@@ -971,6 +1952,7 @@ class Launcher : Form {
       cards[i].Invalidate();
     }
     if (mudou) { try { Config.Salvar(); } catch { } }
+    AtualizarCardsInfo();
   }
 
   List<Campo> DefinirCampos(string port) {
@@ -1040,8 +2022,8 @@ class Launcher : Form {
       lista.Add(new Campo("Upscaler", Caminhos.LmbToml, "upscaler", new[] { "fsr", "xess", "off" }) { Toml = true });
       lista.Add(new Campo("Modo do upscaler", Caminhos.LmbToml, "upscaler_mode",
         new[] { "ultra quality", "quality", "balanced", "performance", "ultra performance" }) { Toml = true });
-      lista.Add(new Campo("Gerador (FSR/XeSS)", Caminhos.LmbToml, "frame_generator", new[] { "fsr", "xess", "off" }) { Toml = true });
-      lista.Add(new Campo("Geracao de quadros", Caminhos.LmbToml, "frame_generation", new[] { "off", "2x" }) { Toml = true });
+      lista.Add(new Campo("Gerador (FSR/XeSS)", Caminhos.LmbToml, "fg_backend", new[] { "fsr", "xess", "off" }) { Toml = true });
+      lista.Add(new Campo("Geracao de quadros", Caminhos.LmbToml, "fg_multiplier", new[] { "off", "2x" }) { Toml = true });
     } else {
       lista.Add(new Campo("Limite de FPS", Caminhos.LarpOptions, "frame_rate", new[] { "default", "30", "40", "60" }));
       lista.Add(new Campo("Versao do FSR FG", Caminhos.LarpOptions, "fsr_fg_version", new[] { "default", "3.1", "4.0" }));
@@ -1055,7 +2037,7 @@ class Launcher : Form {
   Panel PaginaGraficos() {
     var p = new Panel();
     p.BackColor = Tema.Fundo;
-    TituloPagina(p, "Gráficos", "Direto nos arquivos de cada port, com backup ao salvar.");
+    TituloPagina(p, "Gráficos", "Direto nos arquivos de cada port. Sem backup de config (só o save tem backup).");
     int y = 112;
     foreach (string port in Nomes) {
       string nome = port;
@@ -1102,7 +2084,20 @@ class Launcher : Form {
         Rotulo(painel, "FSR: este port não tem seletor de versão; usa a do runtime dele (a mais nova que ele traz).",
           28, cy + 8, 9.5f, false, Tema.Suave);
     }
+    string[] presets = { "Qualidade", "Equilibrado", "Desempenho 60" };
+    for (int pi = 0; pi < presets.Length; pi++) {
+      string preset = presets[pi];
+      var botaoPreset = new BotaoPilula();
+      botaoPreset.Name = "preset" + pi;
+      botaoPreset.Text = preset;
+      botaoPreset.CorFundo = pi == 2 ? Tema.Rosa : Tema.Roxo;
+      botaoPreset.Size = new Size(210, 48);
+      botaoPreset.Location = new Point(282 + pi * 228, 596);
+      botaoPreset.Click += (s, e) => AplicarPreset(preset);
+      p.Controls.Add(botaoPreset);
+    }
     var salvar = new BotaoPilula();
+    salvar.Name = "salvarGraficos";
     salvar.Text = "Salvar configurações";
     salvar.Size = new Size(280, 48);
     salvar.Location = new Point(282, 648);
@@ -1121,19 +2116,16 @@ class Launcher : Form {
       MessageBox.Show("O jogo esta aberto. Feche o jogo antes de mudar as configuracoes.", "GTA 6 - Ports");
       return;
     }
-    var arquivos = new HashSet<string>();
-    foreach (Campo c in camposPorPort[portGraficoAtual]) arquivos.Add(c.Arquivo);
-    foreach (string a in arquivos) Util.Backup(a);
     foreach (Campo c in camposPorPort[portGraficoAtual]) c.Salvar();
-    Log("Configuracoes do " + portGraficoAtual + " salvas (backup guardado).");
-    MessageBox.Show("Configuracoes do " + portGraficoAtual + " salvas.\r\nBackup da config antiga guardado ao lado do arquivo.", "GTA 6 - Ports");
+    Log("Configuracoes do " + portGraficoAtual + " salvas (sem backup de config).");
+    MessageBox.Show("Configuracoes do " + portGraficoAtual + " salvas.", "GTA 6 - Ports");
   }
 
   // ---------- pagina Atualizacoes ----------
   Panel PaginaAtualizacoes() {
     var p = new Panel();
     p.BackColor = Tema.Fundo;
-    TituloPagina(p, "Atualizações", "Fontes oficiais, sem navegador. Save, mods e configs preservados.");
+    TituloPagina(p, "Atualizações", "Fontes oficiais, sem navegador. Save, mods e configs preservados; sem backup de port (só de save).");
     string[] versoes = Versoes();
     for (int i = 0; i < 6; i++) {
       string nome = Nomes[i];
@@ -1168,19 +2160,77 @@ class Launcher : Form {
         bs.AoClicar = () => PrepararShaders(nome);
       }
       linha.Controls.Add(bs);
+      botaoShader[nome] = bs;
+      var bn = new BotaoPilula();
+      bn.Text = "O que mudou";
+      bn.CorFundo = Color.FromArgb(36, 37, 44);
+      bn.Size = new Size(150, 42);
+      bn.Location = new Point(406, 11);
+      bn.Enabled = false;
+      bn.Click += (s, e) => MostrarNotas(nome, false);
+      linha.Controls.Add(bn);
+      botaoNotas[nome] = bn;
     }
     var verificar = new BotaoPilula();
     verificar.Text = "Verificar atualizações";
     verificar.Size = new Size(300, 50);
     verificar.Location = new Point(36, 576);
+    verificar.Name = "verificar";
     verificar.Click += (s, e) => new Thread(VerificarAtualizacoes).Start();
     p.Controls.Add(verificar);
-    Rotulo(p, "larp-amd: sem fonte oficial ativa (saiu do GitHub por DMCA) — verificação só informativa.",
-      360, 592, 9.5f, false, Tema.Suave);
+    var compilarTodos = new BotaoPilula();
+    compilarTodos.Name = "compilarTodos";
+    compilarTodos.Text = "Compilar shaders de todos";
+    compilarTodos.CorFundo = Tema.Roxo;
+    compilarTodos.Size = new Size(330, 50);
+    compilarTodos.Location = new Point(356, 576);
+    compilarTodos.Click += (s, e) => CompilarShadersTodos();
+    p.Controls.Add(compilarTodos);
+    botaoAvisos = new BotaoPilula();
+    botaoAvisos.Name = "avisos";
+    botaoAvisos.Size = new Size(300, 50);
+    botaoAvisos.Location = new Point(706, 576);
+    botaoAvisos.Click += (s, e) => AlternarAvisos();
+    p.Controls.Add(botaoAvisos);
+    AtualizarBotaoAvisos();
+    rotuloDisco = Rotulo(p, "Espaço livre: calculando...", 36, 640, 10, true, Tema.Dourado);
+    Rotulo(p, "larp-amd: sem fonte oficial ativa (saiu do GitHub por DMCA).",
+      420, 642, 9.5f, false, Tema.Suave);
     return p;
   }
 
-    // devolve {versao, urlZip, urlHash, publicadoEmIso} da release mais nova,
+  static string DesescaparJson(string txt) {
+    if (string.IsNullOrEmpty(txt)) return "";
+    txt = Regex.Replace(txt, @"\\u([0-9a-fA-F]{4})",
+      m => ((char)int.Parse(m.Groups[1].Value,
+        System.Globalization.NumberStyles.HexNumber)).ToString());
+    return txt.Replace("\\r\\n", "\r\n").Replace("\\n", "\r\n")
+      .Replace("\\\"", "\"").Replace("\\/", "/").Replace("\\\\", "\\");
+  }
+  static string NotasDoTrecho(string trecho) {
+    var m = Regex.Match(trecho, "\"body\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"");
+    return m.Success ? DesescaparJson(m.Groups[1].Value).Trim() : "";
+  }
+  static string TamanhoDoTrecho(string trecho) {
+    long total = 0;
+    foreach (Match m in Regex.Matches(trecho, "\"size\"\\s*:\\s*(\\d+)")) {
+      long tamanho = long.Parse(m.Groups[1].Value);
+      if (tamanho > 100000) total += tamanho;
+    }
+    return total.ToString();
+  }
+  void MostrarNotas(string nome, bool confirmarAtualizar) {
+    string[] rel;
+    if (!infoUpdate.TryGetValue(nome, out rel)) return;
+    string notas = rel.Length > 4 && rel[4] != "" ? rel[4]
+      : "(a fonte oficial não publicou notas para esta versão)";
+    if (notas.Length > 6000) notas = notas.Substring(0, 6000) + "\r\n[...]";
+    string tamanho = rel.Length > 5 && rel[5] != "0"
+      ? "\r\nDownload: " + Util.FormatarBytes(long.Parse(rel[5])) : "";
+    new JanelaInfo(nome + " " + rel[0] + " - o que mudou",
+      "Versão nova: " + rel[0] + tamanho + "\r\n\r\n" + notas, null).Show(this);
+  }
+    // devolve {versao, urlZip, urlHash, publicadoEmIso, notas, tamanho}
   // INCLUINDO prerelease/teste (regra do Marcio: port e tudo versao de teste)
   string[] ReleaseGithub(string repo, string padraoZip) {
     string json = Util.BaixarTexto("https://api.github.com/repos/" + repo + "/releases?per_page=10");
@@ -1196,9 +2246,10 @@ class Launcher : Form {
         if (Regex.IsMatch(nome, padraoZip) && !nome.Contains("linux")) zip = url;
         if (nome.EndsWith(".sha256") || nome == "SHA256SUMS.txt") hash = url;
       }
-      if (zip != "") return new[] { mt.Groups[1].Value.TrimStart('v'), zip, hash, publicado };
+      if (zip != "") return new[] { mt.Groups[1].Value.TrimStart('v'), zip, hash,
+        publicado, NotasDoTrecho(trecho), TamanhoDoTrecho(trecho) };
     }
-    return new[] { "?", "", "", "" };
+    return new[] { "?", "", "", "", "", "0" };
   }
 
   // Casa reserva oficial no Forgejo (git.gtahub.st): os repos dos VODKAs no
@@ -1219,9 +2270,10 @@ class Launcher : Form {
         if (Regex.IsMatch(nome, padraoZip) && !nome.Contains("linux")) zip = url;
         if (nome.EndsWith(".sha256") || nome == "SHA256SUMS.txt") hash = url;
       }
-      if (zip != "") return new[] { mt.Groups[1].Value.TrimStart('v'), zip, hash, publicado };
+      if (zip != "") return new[] { mt.Groups[1].Value.TrimStart('v'), zip, hash,
+        publicado, NotasDoTrecho(trecho), TamanhoDoTrecho(trecho) };
     }
-    return new[] { "?", "", "", "" };
+    return new[] { "?", "", "", "", "", "0" };
   }
   string[] ReleaseVodkaOg() {
     try { return ReleaseForgejo("skuza/vodka", @"^vodka-win64\.zip$"); }
@@ -1257,9 +2309,10 @@ class Launcher : Form {
       if (Regex.IsMatch(trecho, "\"draft\"\\s*:\\s*true") || partes.Count == 0) continue;
       partes.Sort();
       string publicado = Regex.Match(trecho, "\"published_at\"\\s*:\\s*\"([^\"]+)\"").Groups[1].Value;
-      return new[] { tag.TrimStart('v'), string.Join("|", partes.ToArray()), hash, publicado };
+      return new[] { tag.TrimStart('v'), string.Join("|", partes.ToArray()), hash,
+        publicado, NotasDoTrecho(trecho), TamanhoDoTrecho(trecho) };
     }
-    return new[] { "?", "", "", "" };
+    return new[] { "?", "", "", "", "", "0" };
   }
   string[] ReleaseLmb() {
     string json = Util.BaixarTexto(
@@ -1278,9 +2331,10 @@ class Launcher : Form {
       if (partes.Count == 0) continue;
       partes.Sort();
       string publicado = Regex.Match(trecho, "\"published_at\"\\s*:\\s*\"([^\"]+)\"").Groups[1].Value;
-      return new[] { mt.Groups[1].Value.TrimStart('v'), string.Join("|", partes.ToArray()), hash, publicado };
+      return new[] { mt.Groups[1].Value.TrimStart('v'), string.Join("|", partes.ToArray()), hash,
+        publicado, NotasDoTrecho(trecho), TamanhoDoTrecho(trecho) };
     }
-    return new[] { "?", "", "", "" };
+    return new[] { "?", "", "", "", "", "0" };
   }
   void VerificarAtualizacoes() {
     try {
@@ -1303,13 +2357,21 @@ class Launcher : Form {
           // data da versao instalada: se ela e a mais nova, a fonte diz quando saiu
           if (MesmaVersao(rel[0], instaladas[i]) && rel.Length > 3 && rel[3] != "")
             RegistrarAtualizado(nome, instaladas[i], rel[3]);
-          BeginInvoke(new Action(() => MostrarAtualizadoNoCard(nome, instaladas[i])));
+          string instaladaLocal = instaladas[i];
+          string[] relLocal = rel;
+          bool novaLocal = nova;
+          BeginInvoke(new Action(() => MostrarAtualizadoNoCard(nome, instaladaLocal)));
           BeginInvoke(new Action(() => {
-            rotuloUpdate[nome].Text = "instalada: " + instaladas[i] + "   mais nova: " + rel[0] +
-              (nova ? "  (tem atualizacao!)" : "  (atualizado)");
-            rotuloUpdate[nome].ForeColor = nova ? Tema.Dourado : Tema.Suave;
-            botaoUpdate[nome].Enabled = nova; botaoUpdate[nome].Invalidate();
-            if (nova) {
+            rotuloUpdate[nome].Text = "instalada: " + instaladaLocal + "   mais nova: " + relLocal[0] +
+              (novaLocal ? "  (tem atualizacao!)" : "  (atualizado)");
+            rotuloUpdate[nome].Width = 440;
+            rotuloUpdate[nome].ForeColor = novaLocal ? Tema.Dourado : Tema.Suave;
+            botaoUpdate[nome].Enabled = novaLocal; botaoUpdate[nome].Invalidate();
+            if (botaoNotas.ContainsKey(nome)) {
+              botaoNotas[nome].Enabled = relLocal[1] != "";
+              botaoNotas[nome].Invalidate();
+            }
+            if (novaLocal) {
               int indiceCard = Array.IndexOf(Nomes, nome);
               string faltandoCard2;
               if (indiceCard >= 0 && PastaOk(nome, out faltandoCard2)) {
@@ -1347,6 +2409,68 @@ class Launcher : Form {
   //    Agora a saida e lida pelo launcher, com progresso, erro visivel,
   //    log salvo e cancelamento; nada roda escondido.
   void PrepararShaders(string nome) { PrepararShaders(nome, true); }
+  // compila todos os que tem mecanismo oficial, em fila, um por vez;
+  // quem ja esta pronto e pulado; Clancy/LMB compilam na 1a abertura
+  void CompilarShadersTodos() {
+    if (janelaShaders != null && !janelaShaders.IsDisposed) {
+      janelaShaders.TrazerParaFrente();
+      Log("Shaders: ja tem uma compilacao rodando.");
+      return;
+    }
+    if (Util.JogoAberto()) {
+      MessageBox.Show("O jogo está aberto. Feche o jogo antes de compilar shaders.",
+        "GTA 6 - Ports");
+      return;
+    }
+    var fila = new List<string>();
+    var pulados = new List<string>();
+    foreach (string nome in new[] { "Bogdy", "VODKA-RDNA", "larp-amd", "VODKA (OG)" }) {
+      string texto;
+      int status = StatusShaders(nome, out texto);
+      string faltando;
+      if (!PastaOk(nome, out faltando)) pulados.Add(nome + " (não instalado)");
+      else if (status == 1) pulados.Add(nome + " (já pronto)");
+      else fila.Add(nome);
+    }
+    var resposta = MessageBox.Show(
+      "Compilar shaders em fila?\r\n\r\n" +
+      "Entram na fila: " + (fila.Count == 0 ? "nenhum" : string.Join(", ", fila.ToArray())) + "\r\n" +
+      "Pulados: " + (pulados.Count == 0 ? "nenhum" : string.Join(", ", pulados.ToArray())) + "\r\n" +
+      "Clancy e larp-more-better compilam na 1ª abertura (sem mecanismo oficial).\r\n\r\n" +
+      "Pode demorar vários minutos por port; dá para cancelar na janela.",
+      "Compilar shaders de todos", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+    if (resposta != DialogResult.Yes) return;
+    if (fila.Count == 0) {
+      MessageBox.Show("Todos os ports com mecanismo oficial já estão com os shaders prontos.",
+        "Compilar shaders de todos");
+      return;
+    }
+    filaShaders = fila;
+    filaCancelada = false;
+    Log("Shaders: fila com " + string.Join(", ", fila.ToArray()) + ".");
+    ProximoDaFilaShaders();
+  }
+  void ProximoDaFilaShaders() {
+    if (filaCancelada || filaShaders.Count == 0) {
+      if (!filaCancelada) Log("Shaders: fila terminada.");
+      AtualizarCardsInfo();
+      return;
+    }
+    string nome = filaShaders[0];
+    filaShaders.RemoveAt(0);
+    Log("Shaders: compilando " + nome + " (" + filaShaders.Count +
+      " restantes na fila depois dele).");
+    aoTerminarShaders = (terminado) => {
+      AtualizarCardsInfo();
+      if (janelaShaders != null && !janelaShaders.IsDisposed) {
+        var janelaAntiga = janelaShaders;
+        janelaShaders = null;
+        BeginInvoke(new Action(() => { try { janelaAntiga.Close(); } catch { } }));
+      }
+      if (!filaCancelada) ProximoDaFilaShaders();
+    };
+    PrepararShaders(nome, false);
+  }
   string LerCaminhoJson(string arquivo, string chave, string padrao) {
     try {
       string txt = File.ReadAllText(arquivo);
@@ -1490,10 +2614,21 @@ class Launcher : Form {
         Log(nome + ": preparacao de shaders FALHOU (codigo " + codigo + ") apos " +
           tempo + ". Log: " + logArquivo);
       }
+      BeginInvoke(new Action(AtualizarCardsInfo));
+      if (aoTerminarShaders != null && !cancelado) {
+        var callback = aoTerminarShaders;
+        aoTerminarShaders = null;
+        BeginInvoke(new Action(() => callback(nome)));
+      } else aoTerminarShaders = null;
     }).Start();
   }
   void CancelarShaders(string nome) {
     shadersCancelado = true;
+    if (filaShaders.Count > 0) {
+      filaCancelada = true;
+      filaShaders.Clear();
+      Log("Shaders: fila cancelada.");
+    }
     try {
       if (processoShaders != null && !processoShaders.HasExited) {
         var psi = new ProcessStartInfo("taskkill.exe",
@@ -1551,6 +2686,17 @@ class Launcher : Form {
       return;
     }
     if (!infoUpdate.ContainsKey(nome)) return;
+    string[] relNotas = infoUpdate[nome];
+    string notas = relNotas.Length > 4 && relNotas[4] != "" ? relNotas[4]
+      : "(a fonte oficial não publicou notas para esta versão)";
+    if (notas.Length > 1800) notas = notas.Substring(0, 1800) + "\r\n[...]";
+    var resposta = MessageBox.Show(
+      "Atualizar o " + nome + " para " + relNotas[0] + "?\r\n\r\n" +
+      "O que mudou (notas da fonte oficial):\r\n" + notas + "\r\n\r\n" +
+      "Save, mods e configs são preservados. Sem backup de port " +
+      "(regra sua: só o save tem backup).",
+      "Atualizar " + nome, MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+    if (resposta != DialogResult.Yes) return;
     botaoUpdate[nome].Enabled = false; botaoUpdate[nome].Invalidate();
     new Thread(() => {
       try {
@@ -1565,6 +2711,19 @@ class Launcher : Form {
       : nome == "Bogdy" ? Caminhos.BogdyDir
       : nome == "VODKA (OG)" ? Caminhos.VodkaOgDir
       : nome == "larp-more-better" ? Caminhos.LmbDir : Caminhos.VodkaDir;
+    // aviso de espaco: download + extracao + folga, antes de baixar
+    long tamanhoPacote = 0;
+    if (rel.Length > 5) long.TryParse(rel[5], out tamanhoPacote);
+    long necessario = (tamanhoPacote > 0 ? tamanhoPacote * 3 : 3L * 1073741824L) +
+      512L * 1048576L;
+    long livre = Util.EspacoLivre(pasta);
+    Log(nome + ": espaco livre no disco " + Util.FormatarBytes(livre) +
+      "; necessario estimado " + Util.FormatarBytes(necessario) + ".");
+    if (livre >= 0 && livre < necessario)
+      throw new Exception("sem espaco em disco para atualizar o " + nome +
+        ": livre " + Util.FormatarBytes(livre) + ", necessario estimado " +
+        Util.FormatarBytes(necessario) +
+        " (download + extracao). Libere espaco e tente de novo.");
     string temp = pasta + "-update-temp";
     if (Directory.Exists(temp)) Directory.Delete(temp, true);
     Directory.CreateDirectory(temp);
@@ -1611,12 +2770,7 @@ class Launcher : Form {
       if (Directory.Exists(origem)) Util.CopiarPasta(origem, Path.Combine(guarda, item));
       else if (File.Exists(origem)) File.Copy(origem, Path.Combine(guarda, item), true);
     }
-    string backupCriado = null;
-    if (Directory.Exists(pasta) && Directory.GetFiles(pasta).Length > 0) {
-      backupCriado = pasta + "-backup-" + DateTime.Now.ToString("yyyyMMdd-HHmmss");
-      Log(nome + ": backup em " + backupCriado);
-      Util.CopiarPasta(pasta, backupCriado);
-    }
+    // sem backup de port (regra do Marcio: so o save tem backup)
     Directory.CreateDirectory(pasta);
     Log(nome + ": instalando...");
     using (var arquivo = ZipFile.OpenRead(zip)) {
@@ -1646,10 +2800,21 @@ class Launcher : Form {
       else if (File.Exists(origem)) File.Copy(origem, destino, true);
     }
     RegistrarAtualizado(nome, versao, rel.Length > 3 ? rel[3] : "");
-    // so o backup mais recente fica; os anteriores e a pasta temporaria saem
-    Util.LimparBackupsAntigos(pasta, backupCriado);
+    // apaga qualquer backup de port antigo e a pasta temporaria
+    try {
+      string pai = Path.GetDirectoryName(pasta);
+      foreach (string antigo in Directory.GetDirectories(pai,
+          Path.GetFileName(pasta) + "-backup-*"))
+        try { Directory.Delete(antigo, true); } catch { }
+    } catch { }
     try { if (Directory.Exists(temp)) Directory.Delete(temp, true); } catch { }
-    Log(nome + ": atualizado para " + versao + "! Save, mods e configs preservados. Backups anteriores apagados.");
+    if (rel.Length > 4 && rel[4] != "") {
+      string primeiraLinha = rel[4].Split('\n')[0].Trim();
+      if (primeiraLinha.Length > 140) primeiraLinha = primeiraLinha.Substring(0, 140);
+      Log(nome + ": o que mudou - " + primeiraLinha);
+    }
+    Log(nome + ": atualizado para " + versao + "! Save, mods e configs preservados, sem backup de port.");
+    BeginInvoke(new Action(AtualizarCardsInfo));
     BeginInvoke(new Action(() => {
       if (rotuloUpdate.ContainsKey(nome)) {
         rotuloUpdate[nome].Text = "instalada: " + versao + "  (atualizado agora)";
@@ -1671,7 +2836,8 @@ class Launcher : Form {
     p.Controls.Add(caixa);
     Rotulo(caixa, "Sincronizar save entre os ports", 32, 30, 16, true, Tema.Texto);
     Rotulo(caixa, "Pega o save mais novo de qualquer port e copia para todos os outros\r\n" +
-      "e para a pasta save-mestre, sempre com backup antes de trocar.",
+      "e para a pasta save-mestre, sempre com backup do save antes de trocar.\r\n" +
+      "Ao fechar o jogo, o launcher também oferece sincronizar sozinho.",
       32, 66, 11, false, Tema.Suave);
     var b = new BotaoPilula();
     b.Text = "Sincronizar save agora";
@@ -1682,32 +2848,31 @@ class Launcher : Form {
     return p;
   }
 
-    void SincronizarSave() {
+  void SincronizarSave() { SincronizarSaveDe(null); }
+  void SincronizarSaveDe(string fonteForcada) {
     try {
       if (Util.JogoAberto()) { Log("Save: feche o jogo antes de sincronizar."); return; }
-      var pastas = new Dictionary<string, string> {
-        { "Clancy", Caminhos.ClancyDir + @"\data\7952987A\saves" },
-        { "Bogdy", Caminhos.LocalAppData + @"\VIctoryBogdy\data\7952987A\saves" },
-        { "VODKA", Caminhos.JogoDir + @"\data\7952987A\saves" },
-        { "larp-amd", Caminhos.LarpDir + @"\data\7952987A\saves" },
-        { "VODKA (OG)", Caminhos.VodkaOgDir + @"\data\7952987A\saves" },
-        { "larp-more-better", Caminhos.LmbDir + @"\data\7952987A\saves" },
-        { "save-mestre", Caminhos.JogoDir + @"\save-mestre\7952987A\saves" }
-      };
+      var pastas = PastasSave();
       string fonteNome = null, fontePasta = null;
       DateTime maisNovo = DateTime.MinValue;
       foreach (var kv in pastas) {
-        if (!Directory.Exists(kv.Value)) continue;
-        foreach (string f in Directory.GetFiles(kv.Value, "*", SearchOption.AllDirectories)) {
-          var t = File.GetLastWriteTime(f);
-          if (t > maisNovo) { maisNovo = t; fonteNome = kv.Key; fontePasta = kv.Value; }
-        }
+        if (fonteForcada != null && kv.Key != fonteForcada) continue;
+        DateTime t = SaveMaisNovoEm(kv.Value);
+        if (t > maisNovo) { maisNovo = t; fonteNome = kv.Key; fontePasta = kv.Value; }
       }
-      if (fontePasta == null) { Log("Save: nenhum save encontrado."); return; }
+      if (fontePasta == null || maisNovo == DateTime.MinValue) {
+        Log("Save: nenhum save encontrado."); return;
+      }
       Log("Save mais novo: " + fonteNome + " (" + maisNovo.ToString("dd/MM HH:mm") + ")");
       string carimbo = DateTime.Now.ToString("yyyyMMdd-HHmmss");
       foreach (var kv in pastas) {
         if (kv.Value == fontePasta) continue;
+        DateTime destinoNovo = SaveMaisNovoEm(kv.Value);
+        if (destinoNovo > maisNovo) {
+          Log("Save: " + kv.Key + " tem save mais novo (" +
+            destinoNovo.ToString("dd/MM HH:mm") + "); nao sobrescrevi.");
+          continue;
+        }
         if (Directory.Exists(kv.Value)) {
           Util.CopiarPasta(kv.Value, kv.Value + "-backup-" + carimbo);
           Util.LimparBackupsAntigos(kv.Value, kv.Value + "-backup-" + carimbo);
@@ -1715,7 +2880,7 @@ class Launcher : Form {
         Util.CopiarPasta(fontePasta, kv.Value);
         Log("Save copiado para " + kv.Key);
       }
-      Log("Save sincronizado em todos os ports.");
+      Log("Save sincronizado em todos os ports (backup so do save).");
     } catch (Exception ex) { Log("Save: ERRO - " + ex.Message); }
   }
 
@@ -1885,26 +3050,21 @@ class Launcher : Form {
   void AplicarPastaJogo(string nova) {
     try {
       string bogdyTxt = Path.Combine(Caminhos.BogdyDir, "game-folder.txt");
-      if (Directory.Exists(Caminhos.BogdyDir)) { Util.Backup(bogdyTxt); File.WriteAllText(bogdyTxt, nova); }
+      if (Directory.Exists(Caminhos.BogdyDir)) File.WriteAllText(bogdyTxt, nova);
       string larpTxt = Path.Combine(Caminhos.LarpDir, "game-dir.txt");
-      if (Directory.Exists(Caminhos.LarpDir)) { Util.Backup(larpTxt); File.WriteAllText(larpTxt, nova); }
-      if (File.Exists(Caminhos.ClancyIni)) {
-        Util.Backup(Caminhos.ClancyIni);
+      if (Directory.Exists(Caminhos.LarpDir)) File.WriteAllText(larpTxt, nova);
+      if (File.Exists(Caminhos.ClancyIni))
         Util.EscreverIni(Caminhos.ClancyIni, "game_dir", nova);
-      }
       foreach (string json in new[] { Caminhos.VodkaJson, Caminhos.VodkaOgJson }) {
-        if (File.Exists(json)) {
-          Util.Backup(json);
+        if (File.Exists(json))
           Util.EscreverJson(json, "gameDir", nova.Replace("\\", "\\\\"), false);
-        }
       }
       if (File.Exists(Caminhos.LmbToml)) {
-        Util.Backup(Caminhos.LmbToml);
         string txt = File.ReadAllText(Caminhos.LmbToml);
         txt = Regex.Replace(txt, @"(?m)^game_dir\s*=.*$", "game_dir = '" + nova + "'");
         File.WriteAllText(Caminhos.LmbToml, txt, new UTF8Encoding(false));
       }
-      Log("Pastas: referencia do jogo atualizada nos ports (backups guardados).");
+      Log("Pastas: referencia do jogo atualizada nos ports (sem backup de config).");
     } catch (Exception ex) {
       Log("Pastas: erro ao atualizar configs dos ports - " + ex.Message);
     }
@@ -1953,7 +3113,7 @@ class Launcher : Form {
     verificar.Location = new Point(36, 620);
     verificar.Click += (s, e) => VerificarTudo();
     p.Controls.Add(verificar);
-    Rotulo(p, "Trocar a pasta do jogo atualiza a referência nas configs dos ports, com backup.",
+    Rotulo(p, "Trocar a pasta do jogo atualiza a referência nas configs dos ports.",
       320, 636, 9.5f, false, Tema.Suave);
     return p;
   }
@@ -2246,22 +3406,32 @@ class Launcher : Form {
     cardH = Limitar(cardH, 238, 620);
     int gradeH = linhas * cardH + (linhas - 1) * gap;
     int y0 = topo + Math.Max(0, (alturaUtil - gradeH) / 3);
-    for (int i = 0; i < 6; i++) {
-      int col = i % cols, lin = i / cols;
+    for (int pos = 0; pos < 6; pos++) {
+      int i = ordemCards[pos];
+      int col = pos % cols, lin = pos / cols;
       int largura = cardW, x = m + col * (cardW + gap);
       if (cols == 4 && lin == linhas - 1) {
         // ultima fileira com 2 cards: cada um ocupa metade da largura
         largura = (disponivel - gap) / 2;
-        x = m + (i - 4) * (largura + gap);
+        x = m + (pos - 4) * (largura + gap);
       }
       cards[i].Bounds = new Rectangle(x, y0 + lin * (cardH + gap), largura, cardH);
     }
-    var fps = filhos[9];
-    fps.Size = new Size(Limitar((int)(260 * fs), 230, 320), Limitar((int)(42 * fs), 40, 52));
-    fps.Location = new Point(m, y0 + gradeH + (int)(18 * fs));
-    if (filhos.Count > 10)
-      filhos[10].Location = new Point(m + fps.Width + 20, fps.Top + (int)(12 * fs));
-    p.AutoScrollMinSize = new Size(0, fps.Bottom + 24);
+    int rodapeY = y0 + gradeH + (int)(18 * fs);
+    int rodapeX = m;
+    foreach (Control c in filhos) {
+      if (c is BotaoPilula && c.Name != "") {
+        c.Size = new Size(c.Width, Limitar((int)(42 * fs), 40, 52));
+        c.Location = new Point(rodapeX, rodapeY);
+        rodapeX += c.Width + 16;
+      }
+    }
+    foreach (Control c in filhos) {
+      var l = c as Label;
+      if (l != null && filhos.IndexOf(c) >= 2)
+        l.Location = new Point(rodapeX + 4, rodapeY + (int)(12 * fs));
+    }
+    p.AutoScrollMinSize = new Size(0, rodapeY + 66);
   }
   void LayoutGraficos(int conteudoW, int paginaH, int m, float fs) {
     var p = paginas[1];
@@ -2274,7 +3444,7 @@ class Launcher : Form {
     }
     int painelX = m + listaW + Limitar((int)(conteudoW * 0.025), 24, 56);
     int painelW = conteudoW - painelX - m;
-    int painelH = Math.Max(300, paginaH - (int)(108 * fs) - (int)(84 * fs));
+    int painelH = Math.Max(300, paginaH - (int)(108 * fs) - (int)(150 * fs));
     foreach (string port in Nomes) {
       var painel = paineisGrafico[port];
       painel.Bounds = new Rectangle(painelX, (int)(108 * fs), painelW, painelH);
@@ -2307,9 +3477,20 @@ class Launcher : Form {
       painel.AutoScrollMinSize = new Size(0, cy + 60);
     }
     var filhos = Filhos(p);
-    var salvar = filhos[filhos.Count - 1];
+    int botoesY = paginaH - Limitar((int)(48 * fs), 44, 58) - 22;
+    int presetX = painelX;
+    foreach (Control c in filhos) {
+      if (c.Name != null && c.Name.StartsWith("preset")) {
+        c.Size = new Size(Limitar((int)(210 * fs), 180, 260),
+          Limitar((int)(48 * fs), 44, 58));
+        c.Location = new Point(presetX, botoesY - c.Height - 14);
+        presetX += c.Width + 16;
+      }
+    }
+    Control salvar = filhos.Find(c => c.Name == "salvarGraficos");
+    if (salvar == null) salvar = filhos[filhos.Count - 1];
     salvar.Size = new Size(Limitar((int)(280 * fs), 250, 340), Limitar((int)(48 * fs), 44, 58));
-    salvar.Location = new Point(painelX, paginaH - salvar.Height - 22);
+    salvar.Location = new Point(painelX, botoesY);
     p.AutoScrollMinSize = new Size(0, salvar.Bottom + 20);
   }
   // Atualizacoes e Pastas: linhas ocupando a largura toda
@@ -2320,7 +3501,7 @@ class Launcher : Form {
     foreach (Control c in filhos) if (c is Panel) linhas.Add((Panel)c);
     int disponivel = conteudoW - m * 2;
     int topo = (int)(104 * fs);
-    int rodape = (int)(88 * fs);
+    int rodape = (int)((atualizacoes ? 168 : 88) * fs);
     int alturaUtil = paginaH - topo - rodape;
     int gap = 12;
     int linhaH = (alturaUtil - (linhas.Count - 1) * gap) / Math.Max(1, linhas.Count);
@@ -2345,8 +3526,11 @@ class Launcher : Form {
       }
       if (atualizacoes) {
         if (rotulos.Count > 0) rotulos[0].Location = new Point(26, (linhaH - rotulos[0].Height) / 2);
-        if (rotulos.Count > 1) rotulos[1].Location =
-          new Point(Limitar((int)(disponivel * 0.24), 240, 520), (linhaH - rotulos[1].Height) / 2);
+        if (rotulos.Count > 1) {
+          rotulos[1].Location =
+            new Point(Limitar((int)(disponivel * 0.24), 240, 520), (linhaH - rotulos[1].Height) / 2);
+          rotulos[1].Width = Math.Max(160, direita - rotulos[1].Left - 10);
+        }
       } else {
         if (rotulos.Count > 0) rotulos[0].Location = new Point(26, 8);
         if (rotulos.Count > 1) {
@@ -2358,19 +3542,32 @@ class Launcher : Form {
         }
       }
     }
-    // botao + nota no rodape da pagina
+    // botoes + notas no rodape da pagina
+    int rodapeY = y0 + gradeH + 20;
+    int rodapeX = m;
     foreach (Control c in filhos) {
       if (c is BotaoPilula) {
         c.Size = new Size(c.Width, Limitar((int)(50 * fs), 46, 60));
-        c.Location = new Point(m, y0 + gradeH + 20);
-      } else if (c is Label && filhos.IndexOf(c) >= 2) {
-        var botoesPagina = filhos.FindAll(x => x is BotaoPilula);
-        int bx = botoesPagina.Count > 0 ? botoesPagina[0].Right + 24 : m;
-        c.Location = new Point(bx, y0 + gradeH + 36);
-        c.Width = Math.Max(200, conteudoW - bx - m);
+        c.Location = new Point(rodapeX, rodapeY);
+        rodapeX += c.Width + 16;
       }
     }
-    p.AutoScrollMinSize = new Size(0, y0 + gradeH + 110);
+    int notaY = rodapeY + Limitar((int)(50 * fs), 46, 60) + 14;
+    foreach (Control c in filhos) {
+      var l = c as Label;
+      if (l != null && filhos.IndexOf(c) >= 2) {
+        if (atualizacoes) {
+          l.Location = new Point(m, notaY);
+          notaY += 26;
+        } else {
+          var botoesPagina = filhos.FindAll(x => x is BotaoPilula);
+          int bx = botoesPagina.Count > 0 ? botoesPagina[0].Right + 24 : m;
+          l.Location = new Point(bx, rodapeY + 16);
+        }
+        l.Width = Math.Max(200, conteudoW - l.Left - m);
+      }
+    }
+    p.AutoScrollMinSize = new Size(0, notaY + 40);
   }
   void LayoutSave(int conteudoW, int paginaH, int m, float fs) {
     var p = paginas[3];
@@ -2447,6 +3644,16 @@ class Launcher : Form {
 
   public Launcher() {
     Config.Carregar();
+    string ordemSalva = Config.ExtraDe("ordem", "");
+    if (ordemSalva != "") {
+      var novaOrdem = new List<int>();
+      foreach (string nomeOrdem in ordemSalva.Split(',')) {
+        int idx = Array.IndexOf(Nomes, nomeOrdem.Trim());
+        if (idx >= 0 && !novaOrdem.Contains(idx)) novaOrdem.Add(idx);
+      }
+      for (int i = 0; i < 6; i++) if (!novaOrdem.Contains(i)) novaOrdem.Add(i);
+      if (novaOrdem.Count == 6) ordemCards = novaOrdem;
+    }
     Text = "GTA 6 - Meus Ports";
     ClientSize = new Size(1280, 800);
     FormBorderStyle = FormBorderStyle.Sizable;
@@ -2566,19 +3773,52 @@ class Launcher : Form {
     }
     AplicarEscala();
     MostrarFps();
-    new Thread(VerificarAtualizacoes).Start();
+    RegistrarHistorico();
+    EstimarTempoDosLogs();
+    AtualizarCardsInfo();
+    FotografarSaves();
+    Shown += (s2, e2) => {
+      new Thread(VerificarAtualizacoes).Start();
+      new Thread(BuscarPortWatch).Start();
+      new Thread(ConferirDriver).Start();
+      new Thread(GarantirTarefaAvisos).Start();
+    };
     bool jogoEstavaAberto = Util.JogoAberto();
+    if (jogoEstavaAberto) AoAbrirJogo();
     var relogio = new System.Windows.Forms.Timer();
-    relogio.Interval = 10000;
+    relogio.Interval = 5000;
     relogio.Tick += (s, e) => {
       bool aberto = Util.JogoAberto();
-      if (jogoEstavaAberto && !aberto) { MostrarFps(); Log("Jogo fechou: FPS medio recalculado dos logs."); }
+      if (!jogoEstavaAberto && aberto) AoAbrirJogo();
+      if (jogoEstavaAberto && !aberto) AoFecharJogo();
       jogoEstavaAberto = aberto;
     };
     relogio.Start();
     if (prepararTeste != null && Array.IndexOf(Nomes, prepararTeste) >= 0) {
       string alvo = prepararTeste;
       Shown += (s, e) => { MostrarPagina(2); PrepararShaders(alvo, false); };
+    }
+    foreach (string a in argsTeste) {
+      if (a == "--comparar") Shown += (s, e) => {
+        try { Comparador(); } catch (Exception ex) {
+          File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,
+            "erro-teste.txt"), ex.ToString());
+        }
+      };
+      if (a.StartsWith("--detalhe=")) {
+        string alvo = a.Substring(10).Replace("_", " ");
+        Shown += (s, e) => {
+          try { DetalhePort(alvo); } catch (Exception ex) {
+            File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,
+              "erro-teste.txt"), ex.ToString());
+          }
+        };
+      }
+      if (a.StartsWith("--traduzir=")) {
+        string alvo = a.Substring(11).Replace("_", " ");
+        Shown += (s, e) => TraduzirErro(alvo, false);
+      }
+      if (a == "--fila-shaders") Shown += (s, e) => { MostrarPagina(2); CompilarShadersTodos(); };
     }
     Log("Launcher pronto. Clancy " + VersaoClancy() + " · Bogdy " + VersaoBogdy() +
       " · VODKA-RDNA " + VersaoVodka() + " · larp-amd " + VersaoLarp() +
@@ -2591,6 +3831,134 @@ class Launcher : Form {
     try { SetProcessDPIAware(); } catch { }
     Application.EnableVisualStyles();
     Application.SetCompatibleTextRenderingDefault(false);
+    foreach (string a in Environment.GetCommandLineArgs())
+      if (a == "--checar-versoes") { ChecadorVersoes.Rodar(); return; }
     Application.Run(new Launcher());
+  }
+}
+
+
+// Modo sem janela (--checar-versoes): a tarefa agendada do Windows roda
+// isto a cada 6 horas e avisa no Windows se saiu versao nova de algum
+// port (incluindo prerelease), sem repetir o aviso da mesma versao.
+static class ChecadorVersoes {
+  public static void Rodar() {
+    try {
+      Config.Carregar();
+      if (Config.ExtraDe("avisos", "ligado") != "ligado") return;
+      var fontes = new Dictionary<string, string[]> {
+        { "Clancy", new[] { "https://api.github.com/repos/ka1qux/clancy-larp/releases?per_page=10" } },
+        { "Bogdy", new[] { "https://git.victorybogdy.com/api/v1/repos/victory-bogdy/victory-bogdy/releases?limit=10" } },
+        { "VODKA-RDNA", new[] {
+          "https://git.gtahub.st/api/v1/repos/VGLALALA/vodka-rdna/releases?limit=10",
+          "https://api.github.com/repos/VGLALALA/vodka-rdna/releases?per_page=10" } },
+        { "VODKA (OG)", new[] {
+          "https://git.gtahub.st/api/v1/repos/skuza/vodka/releases?limit=10",
+          "https://api.github.com/repos/skuza-oss/vodka/releases?per_page=10" } },
+        { "larp-more-better", new[] {
+          "https://git.gtahub.st/api/v1/repos/larp-more-better/larp-more-better/releases?limit=10" } }
+      };
+      var avisos = new List<string>();
+      foreach (var kv in fontes) {
+        string instalada = VersaoInstalada(kv.Key);
+        if (instalada == "?") continue;
+        string maisNova = null;
+        foreach (string url in kv.Value) {
+          try {
+            string json = Util.BaixarTexto(url);
+            foreach (Match m in Regex.Matches(json,
+                "\"tag_name\"\\s*:\\s*\"v?([\\d]+(?:\\.[\\d]+)*(?:-[\\w.]+)?)\"")) {
+              int fim = json.IndexOf("\"tag_name\"", m.Index + 10);
+              string trecho = fim > 0
+                ? json.Substring(m.Index, fim - m.Index) : json.Substring(m.Index);
+              if (Regex.IsMatch(trecho, "\"draft\"\\s*:\\s*true")) continue;
+              maisNova = m.Groups[1].Value;
+              break;
+            }
+          } catch { }
+          if (maisNova != null) break;
+        }
+        if (maisNova == null) continue;
+        if (Comparar(maisNova, instalada) > 0 &&
+            Config.ExtraDe("notif:" + kv.Key, "") != maisNova) {
+          avisos.Add(kv.Key + " " + maisNova + " (instalada: " + instalada + ")");
+          Config.Extra["notif:" + kv.Key] = maisNova;
+        }
+      }
+      if (avisos.Count == 0) return;
+      try { Config.Salvar(); } catch { }
+      using (var form = new Form())
+      using (var icone = new NotifyIcon()) {
+        form.ShowInTaskbar = false;
+        form.WindowState = FormWindowState.Minimized;
+        try {
+          string ico = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "vi.ico");
+          if (File.Exists(ico)) icone.Icon = new Icon(ico);
+        } catch { }
+        icone.Visible = true;
+        icone.BalloonTipTitle = "GTA 6 - Ports: versão nova!";
+        icone.BalloonTipText = string.Join("\r\n", avisos.ToArray()) +
+          "\r\nAbra o launcher e clique em Atualizar todos os ports.";
+        icone.ShowBalloonTip(15000);
+        var relogio = new System.Windows.Forms.Timer();
+        relogio.Interval = 16000;
+        relogio.Tick += (s, e) => { relogio.Stop(); form.Close(); };
+        relogio.Start();
+        Application.Run(form);
+        icone.Visible = false;
+      }
+    } catch { }
+  }
+  static string VersaoInstalada(string nome) {
+    try {
+      if (nome == "Clancy")
+        return File.ReadAllText(Caminhos.ClancyDir + @"\VERSION").Trim();
+      if (nome == "Bogdy") {
+        string t = File.ReadAllText(Caminhos.BogdyDir + @"\README.md");
+        var m = Regex.Match(t, @"Bogdy V([\d]+(?:\.[\d]+)*(?:-[\w.]+)?)");
+        return m.Success ? m.Groups[1].Value : "?";
+      }
+      if (nome == "larp-more-better") {
+        string t = File.ReadAllText(Caminhos.LmbDir + @"\bin\BUILD.txt");
+        var m = Regex.Match(t, @"version=([\w.-]+)");
+        return m.Success ? m.Groups[1].Value : "?";
+      }
+      string pasta = nome == "VODKA (OG)" ? Caminhos.VodkaOgDir : Caminhos.VodkaDir;
+      foreach (string l in File.ReadAllLines(pasta + @"\CHANGELOG.md")) {
+        var m = Regex.Match(l, @"^##\s+([\d]+(?:\.[\d]+)*(?:-[\w.]+)?)");
+        if (m.Success) {
+          string salvo = Config.ExtraDe("upd:" + nome, "");
+          string v = salvo.Split('|')[0];
+          if (v.Split('-')[0] == m.Groups[1].Value.Split('-')[0] && v.Contains("-"))
+            return v;
+          // upd: nao fica em Extra; tenta AtualizadoSalvo
+          string salvo2;
+          if (Config.AtualizadoSalvo.TryGetValue(nome, out salvo2)) {
+            string v2 = salvo2.Split('|')[0];
+            if (v2.Split('-')[0] == m.Groups[1].Value.Split('-')[0] && v2.Contains("-"))
+              return v2;
+          }
+          return m.Groups[1].Value;
+        }
+      }
+    } catch { }
+    return "?";
+  }
+  static int Comparar(string a, string b) {
+    a = (a ?? "").Trim().TrimStart('v'); b = (b ?? "").Trim().TrimStart('v');
+    string[] pa = a.Split(new[] { '-' }, 2), pb = b.Split(new[] { '-' }, 2);
+    string[] ca = pa[0].Split('.'), cb = pb[0].Split('.');
+    int n = Math.Max(ca.Length, cb.Length);
+    for (int i = 0; i < n; i++) {
+      int xi = 0, yi = 0;
+      if (i < ca.Length) int.TryParse(ca[i], out xi);
+      if (i < cb.Length) int.TryParse(cb[i], out yi);
+      if (xi != yi) return xi > yi ? 1 : -1;
+    }
+    string sa = pa.Length > 1 ? pa[1] : "", sb = pb.Length > 1 ? pb[1] : "";
+    if (sa == sb) return 0;
+    if (sa == "") return 1;
+    if (sb == "") return -1;
+    return string.Compare(sa, sb, StringComparison.OrdinalIgnoreCase);
   }
 }
