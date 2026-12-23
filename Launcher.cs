@@ -1672,7 +1672,10 @@ class Launcher : Form {
       valores["Console"] = "series-s";
       valores["Preset grafico"] = "medium";
       valores["Resolucao"] = "3440x1440";
-      valores["Ultrawide"] = "true";
+      // VODKA-RDNA: ultrawide quebrado no port desde a 1.4.2 (16:9 com
+      // barras pretas mesmo com o toggle ligado; issues #366/#418).
+      // O preset nao promete ultrawide nele ate a correcao sair.
+      if (port != "VODKA-RDNA") valores["Ultrawide"] = "true";
       valores["VSync"] = port == "Clancy" ? "off" : "false";
       valores["Upscaler FSR"] = "fsr balanced";
       valores["Upscaler"] = "fsr";
@@ -2131,7 +2134,7 @@ class Launcher : Form {
       lista.Add(new Campo("Preset grafico", Caminhos.VodkaJson, "graphicsPreset",
         new[] { "low", "medium", "high", "ultra" }) { Json = true });
       lista.Add(new Campo("Resolucao", Caminhos.VodkaJson, "resolution", resolucoes) { Json = true });
-      lista.Add(new Campo("Ultrawide", Caminhos.VodkaJson, "ultrawide", new[] { "true", "false" }) { Json = true, JsonBool = true });
+      lista.Add(new Campo("Ultrawide (quebrado no port)", Caminhos.VodkaJson, "ultrawide", new[] { "true", "false" }) { Json = true, JsonBool = true });
       lista.Add(new Campo("VSync", Caminhos.VodkaJson, "vsync", new[] { "true", "false" }) { Json = true, JsonBool = true });
       lista.Add(new Campo("Upscaler", Caminhos.VodkaSettings, "upscaler", new[] { "fsr", "xess" }));
       lista.Add(new Campo("Versao do FSR", Caminhos.VodkaSettings, "fsr_version", new[] { "4", "3.1" }));
