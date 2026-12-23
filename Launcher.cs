@@ -38,7 +38,7 @@ static class Config {
       foreach (Match mf in Regex.Matches(txt, "\"upd:([^\"]+)\"\\s*:\\s*\"([^\"]+)\""))
         AtualizadoSalvo[mf.Groups[1].Value] = mf.Groups[2].Value;
       foreach (Match mf in Regex.Matches(txt,
-          "\"((?:hist|tempo|pw|notif|saveperguntado):[^\"]+|ordem|driver|tempoLogs|avisos)\"\\s*:\\s*\"([^\"]*)\""))
+          "\"((?:hist|fpsver|tempo|pw|notif|saveperguntado):[^\"]+|ordem|driver|tempoLogs|avisos|ultimaAbertura)\"\\s*:\\s*\"([^\"]*)\""))
         Extra[mf.Groups[1].Value] = mf.Groups[2].Value;
       var mj = Regex.Match(txt, "\"janela\"\\s*:\\s*\"([^\"]+)\"");
       if (mj.Success) Janela = mj.Groups[1].Value;
@@ -52,7 +52,8 @@ static class Config {
   // "upd:<port>": "versao|yyyy-MM-dd HH:mm" (horario local da versao instalada)
   public static Dictionary<string, string> AtualizadoSalvo = new Dictionary<string, string>();
   public static string Janela = ""; // "x,y,largura,altura,maximizada(0/1)"
-  // hist:<port> sessoes de FPS, tempo:<port> minutos jogados,
+  // hist:<port> sessoes de FPS, fpsver:<port> media mais recente
+  // de cada versao testada, tempo:<port> minutos jogados,
   // pw:<port> ranking PortWatch, ordem dos cards, driver da GPU,
   // notif:<port> ultima versao avisada, avisos ligado/desligado
   public static Dictionary<string, string> Extra = new Dictionary<string, string>();
@@ -180,8 +181,8 @@ static class Util {
     var pedido = (HttpWebRequest)WebRequest.Create(url);
     pedido.UserAgent = "GTA6-Ports-Launcher";
     pedido.Accept = "application/vnd.github+json";
-    pedido.Timeout = 20000;
-    pedido.ReadWriteTimeout = 20000;
+    pedido.Timeout = 8000;
+    pedido.ReadWriteTimeout = 8000;
     using (var resposta = (HttpWebResponse)pedido.GetResponse())
     using (var leitor = new StreamReader(resposta.GetResponseStream()))
       return leitor.ReadToEnd();
@@ -378,6 +379,7 @@ class BotaoPilula : Control {
   }
   public Color CorFundo = Tema.Rosa;
   public Color CorTexto = Color.White;
+  public bool Apagado = false; // cinza/apagado, mas ainda clicavel
   bool hover, pressionado;
   public BotaoPilula() {
     SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
@@ -394,7 +396,7 @@ class BotaoPilula : Control {
     Tema.Suavizar(g);
     g.Clear(Parent != null ? Parent.BackColor : Tema.Fundo);
     var r = new Rectangle(0, 0, Width - 1, Height - 1);
-    Color c = !Enabled ? Color.FromArgb(60, 60, 74)
+    Color c = !Enabled || Apagado ? Color.FromArgb(60, 60, 74)
       : pressionado ? ControlPaint.Dark(CorFundo, 0.15f)
       : hover ? ControlPaint.Light(CorFundo, 0.18f) : CorFundo;
     using (var caminho = Tema.Arredondado(r, Height / 2))
@@ -402,7 +404,7 @@ class BotaoPilula : Control {
         ControlPaint.Dark(c, 0.25f), 90f)) {
       g.FillPath(pincel, caminho);
     }
-    var cor = Enabled ? CorTexto : Tema.Suave;
+    var cor = Enabled && !Apagado ? CorTexto : Tema.Suave;
     Font fonteUso = Font;
     var medida = TextRenderer.MeasureText(Text, Font);
     if (medida.Width > Width - 24 && medida.Width > 0)
@@ -455,6 +457,8 @@ class NavItem : Control {
 // card de port com arte em gradiente
 class CardPort : Control {
   public string Nome, Sub, Versao, Selo, FpsTexto, DataFps, AtualizadoTexto;
+  public string FpsAnteriorTexto = "";
+  public bool FpsAmarelo = false; // media de versao antiga, atual sem medir
   public string ShaderTexto = "", TempoTexto = "";
   public int ShaderOk = -1; // 1 pronto, 0 falta compilar, -1 neutro
   public Color Cor1, Cor2;
@@ -466,8 +470,8 @@ class CardPort : Control {
     Size = new Size(316, 260);
     BotaoJogar = new BotaoPilula();
     BotaoJogar.Text = "▶  JOGAR";
-    BotaoJogar.Size = new Size(118, 42);
-    BotaoJogar.Location = new Point(20, 212);
+    BotaoJogar.Size = new Size(118, 56);
+    BotaoJogar.Location = new Point(20, 188);
     Controls.Add(BotaoJogar);
   }
   protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); }
@@ -476,8 +480,8 @@ class CardPort : Control {
     base.OnResize(e);
     if (BotaoJogar == null) return;
     float fs = Math.Max(0.95f, Math.Min(1.5f, Math.Min(Width / 316f, Height / 260f)));
-    int bw = (int)Math.Min(Width * 0.42, 118 * fs + 30);
-    int bh = (int)(42 * fs);
+    int bw = (int)Math.Min(Width * 0.38, 118 * fs + 20);
+    int bh = (int)(56 * fs);
     BotaoJogar.Size = new Size(bw, bh);
     BotaoJogar.Location = new Point((int)(20 * fs), Height - bh - (int)(16 * fs));
     BotaoJogar.Font = Tema.F(11 * fs, true);
@@ -488,7 +492,7 @@ class CardPort : Control {
     g.Clear(Tema.Fundo);
     float fs = Math.Max(0.95f, Math.Min(1.5f, Math.Min(Width / 316f, Height / 260f)));
     int margem = (int)(20 * fs);
-    int arteH = (int)Math.Min(Height - 196 * fs, Math.Max(62 * fs, Height * 0.42));
+    int arteH = (int)Math.Min(Height - 214 * fs, Math.Max(58 * fs, Height * 0.40));
     var r = new Rectangle(0, 0, Width - 1, Height - 1);
     using (var caminho = Tema.Arredondado(r, (int)(10 * fs))) {
       using (var pincel = new SolidBrush(hover ? Tema.CartaoHover : Tema.Cartao))
@@ -546,13 +550,28 @@ class CardPort : Control {
     }
     if (!string.IsNullOrEmpty(FpsTexto)) {
       int bw = BotaoJogar != null ? BotaoJogar.Width : 118;
-      Texto(g, FpsTexto, 10, true, Tema.Texto, margem + bw + 10,
-        Height - (int)(52 * fs), Width - margem - bw - 10, 26 * fs, fs, true);
+      float xFps = margem + bw + 10;
+      float larguraFps = Width - margem - bw - 10;
+      float yFps = Height - 72 * fs;
+      // amarelo = media de versao antiga; a versao atual ainda nao
+      // foi medida. Abaixo, a media da ultima versao testada antes.
+      Texto(g, FpsTexto, 10, true,
+        FpsAmarelo ? Color.FromArgb(255, 214, 0) : Tema.Texto,
+        xFps, yFps, larguraFps, 26 * fs, fs, true);
+      if (!string.IsNullOrEmpty(FpsAnteriorTexto))
+        Texto(g, FpsAnteriorTexto, 8.5f, false, Tema.Suave,
+          xFps, yFps + 26 * fs, larguraFps, 20 * fs, fs, true);
     }
   }
   static void Texto(Graphics g, string texto, float tamanho, bool negrito, Color cor,
       float x, float y, float largura, float altura, float escala, bool direita) {
-    using (var fonte = Tema.F(tamanho * escala, negrito))
+    float tamanhoUso = tamanho * escala;
+    using (var fonteTeste = Tema.F(tamanhoUso, negrito)) {
+      float larguraTexto = g.MeasureString(texto, fonteTeste).Width;
+      if (larguraTexto > largura && larguraTexto > 0)
+        tamanhoUso = Math.Max(7f * escala, tamanhoUso * largura / larguraTexto);
+    }
+    using (var fonte = Tema.F(tamanhoUso, negrito))
     using (var pincel = new SolidBrush(cor))
     using (var formato = new StringFormat()) {
       formato.LineAlignment = StringAlignment.Center;
@@ -865,6 +884,11 @@ class Launcher : Form {
   Dictionary<string, BotaoPilula> botaoShader = new Dictionary<string, BotaoPilula>();
   Label rotuloDisco;
   BotaoPilula botaoAvisos;
+  BotaoPilula botaoAtualizarTodos;
+  int updatesPendentes = -1; // -1 verificando, 0 nenhum, >0 quantos
+  bool verificacaoIncompleta = false;
+  bool verificandoAtualizacoes = false;
+  bool atualizandoTodos = false;
   string portJogando;
   DateTime inicioJogo = DateTime.MinValue;
   Dictionary<string, DateTime> saveBaseline = new Dictionary<string, DateTime>();
@@ -891,7 +915,7 @@ class Launcher : Form {
   string VersaoBogdy() {
     try {
       string t = File.ReadAllText(Caminhos.BogdyDir + @"\README.md");
-      var m = Regex.Match(t, @"Bogdy V([\d]+(?:\.[\d]+)*(?:-[\w.]+)?)");
+      var m = Regex.Match(t, @"Bogdy V?([\d]+(?:\.[\d]+)*(?:-[\w.]+)?)");
       if (m.Success) return m.Groups[1].Value;
     } catch { }
     return "?";
@@ -1177,6 +1201,176 @@ class Launcher : Form {
       }
     }
     if (mudou) { try { Config.Salvar(); } catch { } }
+    RegistrarMedicoesPorVersao();
+  }
+
+  // medias por versao: fpsver:<port> = "versao|fps|yyyy-MM-dd HH:mm;..."
+  // Guarda a sessao mais recente de cada versao testada, sem perder a
+  // anterior quando o port atualiza (o hist so guarda 12 sessoes).
+  // Retorna { data, fps, versao } da mais nova para a mais antiga.
+  List<string[]> MedicoesPorVersao(string nome) {
+    var lista = new List<string[]>();
+    Action<string, string, string> juntar = (data, fps, versao) => {
+      if (string.IsNullOrEmpty(versao)) versao = "?";
+      for (int i = 0; i < lista.Count; i++) {
+        bool mesma = versao == "?" || lista[i][2] == "?"
+          ? versao == lista[i][2] : MesmaVersao(versao, lista[i][2]);
+        if (!mesma) continue;
+        if (string.Compare(data, lista[i][0], StringComparison.Ordinal) > 0)
+          lista[i] = new[] { data, fps, versao };
+        return;
+      }
+      lista.Add(new[] { data, fps, versao });
+    };
+    foreach (string parte in Config.ExtraDe("fpsver:" + nome, "").Split(';')) {
+      string[] campos = parte.Split('|');
+      if (campos.Length >= 2)
+        juntar(campos.Length > 2 ? campos[2] : "", campos[1], campos[0]);
+    }
+    foreach (string[] ses in Historico(nome)) juntar(ses[0], ses[1], ses[2]);
+    lista.Sort((a, b) => string.Compare(b[0], a[0], StringComparison.Ordinal));
+    return lista;
+  }
+  void RegistrarMedicoesPorVersao() {
+    bool mudou = false;
+    foreach (string nome in Nomes) {
+      var partes = new List<string>();
+      foreach (string[] med in MedicoesPorVersao(nome))
+        partes.Add(med[2] + "|" + med[1] + "|" + med[0]);
+      string novo = string.Join(";", partes.ToArray());
+      if (Config.ExtraDe("fpsver:" + nome, "") != novo) {
+        Config.Extra["fpsver:" + nome] = novo;
+        mudou = true;
+      }
+    }
+    if (mudou) { try { Config.Salvar(); } catch { } }
+  }
+  static string FpsBr(string fps) { return fps.Replace(".", ","); }
+  // texto do card: media da versao atual (cor normal) ou, se ela ainda
+  // nao foi medida, a media mais recente de versao antiga em AMARELO;
+  // abaixo, a media da ultima versao testada antes, com a diferenca.
+  void FormatarFpsCard(int i) {
+    if (cards[i] == null) return;
+    string nome = Nomes[i];
+    string atual = cards[i].Versao ?? "";
+    var medicoes = MedicoesPorVersao(nome);
+    string[] principal = null, anterior = null;
+    bool atualMedida = false;
+    foreach (string[] med in medicoes)
+      if (med[2] != "?" && atual != "" && atual != "?" &&
+          MesmaVersao(med[2], atual)) { principal = med; atualMedida = true; break; }
+    if (principal == null && medicoes.Count > 0) principal = medicoes[0];
+    if (principal != null)
+      foreach (string[] med in medicoes) {
+        if (string.Compare(med[0], principal[0], StringComparison.Ordinal) >= 0)
+          continue;
+        bool mesma = med[2] == "?" || principal[2] == "?"
+          ? med[2] == principal[2] : MesmaVersao(med[2], principal[2]);
+        if (!mesma) { anterior = med; break; }
+      }
+    cards[i].FpsAmarelo = principal != null && !atualMedida &&
+      atual != "" && atual != "?";
+    if (principal == null) {
+      string salvo;
+      if (Config.FpsSalvo.TryGetValue(nome, out salvo)) {
+        string[] partes = salvo.Split('|');
+        cards[i].FpsTexto = "Média: " + FpsBr(partes[0]) + " FPS";
+        cards[i].DataFps = partes.Length > 1 ? partes[1] : "";
+        cards[i].FpsAnteriorTexto = "versão não registrada";
+        cards[i].FpsAmarelo = atual != "" && atual != "?";
+      } else {
+        cards[i].FpsTexto = "sem medição ainda";
+        cards[i].DataFps = "";
+        cards[i].FpsAnteriorTexto = "";
+        cards[i].FpsAmarelo = false;
+      }
+      return;
+    }
+    cards[i].FpsTexto = principal[2] == "?"
+      ? "Média: " + FpsBr(principal[1]) + " FPS"
+      : "Média v" + principal[2] + ": " + FpsBr(principal[1]) + " FPS";
+    DateTime quando;
+    cards[i].DataFps = DateTime.TryParseExact(principal[0],
+        "yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture,
+        System.Globalization.DateTimeStyles.None, out quando)
+      ? quando.ToString("dd/MM") : "";
+    if (anterior == null) {
+      cards[i].FpsAnteriorTexto = "sem medição anterior";
+    } else {
+      double delta = double.Parse(principal[1],
+          System.Globalization.CultureInfo.InvariantCulture) -
+        double.Parse(anterior[1],
+          System.Globalization.CultureInfo.InvariantCulture);
+      string deltaTexto = delta.ToString("+0.0;-0.0;0.0",
+        System.Globalization.CultureInfo.InvariantCulture).Replace(".", ",");
+      cards[i].FpsAnteriorTexto = (anterior[2] == "?"
+          ? "antes versão ?: " : "antes v" + anterior[2] + ": ") +
+        FpsBr(anterior[1]) + " (" + deltaTexto + ")";
+    }
+  }
+
+  // Ao abrir, os cards comecam pelo maior desempenho nos testes feitos
+  // desde a ultima abertura do launcher (melhor sessao do periodo).
+  // Sem teste novo, vem depois pela ultima media conhecida e, em
+  // empate/sem medicao, pela ordem anterior. Arrastar continua
+  // reordenando na hora, mas a proxima abertura reorganiza assim.
+  void OrdenarCardsPorDesempenho() {
+    DateTime corte;
+    if (!DateTime.TryParseExact(Config.ExtraDe("ultimaAbertura", ""),
+        "yyyy-MM-dd HH:mm:ss",
+        System.Globalization.CultureInfo.InvariantCulture,
+        System.Globalization.DateTimeStyles.None, out corte))
+      corte = DateTime.MinValue;
+    // sessoes gravam so o minuto: comparar truncando o corte ao minuto
+    DateTime corteMinuto = new DateTime(corte.Year, corte.Month, corte.Day,
+      corte.Hour, corte.Minute, 0);
+    var recente = new Dictionary<int, double>();
+    var conhecida = new Dictionary<int, double>();
+    for (int i = 0; i < 6; i++) {
+      double melhor = -1;
+      foreach (string[] ses in Historico(Nomes[i])) {
+        DateTime quando;
+        double fps;
+        if (DateTime.TryParseExact(ses[0], "yyyy-MM-dd HH:mm",
+            System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out quando) &&
+            quando >= corteMinuto &&
+            double.TryParse(ses[1],
+              System.Globalization.NumberStyles.Float,
+              System.Globalization.CultureInfo.InvariantCulture, out fps) &&
+            fps > melhor)
+          melhor = fps;
+      }
+      recente[i] = melhor;
+      var medicoes = MedicoesPorVersao(Nomes[i]);
+      double ultima = -1;
+      if (medicoes.Count > 0)
+        double.TryParse(medicoes[0][1],
+          System.Globalization.NumberStyles.Float,
+          System.Globalization.CultureInfo.InvariantCulture, out ultima);
+      conhecida[i] = ultima;
+    }
+    var posicaoAnterior = new Dictionary<int, int>();
+    for (int pos = 0; pos < ordemCards.Count; pos++)
+      posicaoAnterior[ordemCards[pos]] = pos;
+    var novaOrdem = new List<int>(ordemCards);
+    novaOrdem.Sort((a, b) => {
+      bool aRecente = recente[a] >= 0, bRecente = recente[b] >= 0;
+      if (aRecente != bRecente) return aRecente ? -1 : 1;
+      double va = aRecente ? recente[a] : conhecida[a];
+      double vb = bRecente ? recente[b] : conhecida[b];
+      int cmp = vb.CompareTo(va);
+      return cmp != 0 ? cmp : posicaoAnterior[a].CompareTo(posicaoAnterior[b]);
+    });
+    ordemCards = novaOrdem;
+    var nomesOrdem = new List<string>();
+    foreach (int idx in ordemCards) nomesOrdem.Add(Nomes[idx]);
+    Config.Extra["ordem"] = string.Join(",", nomesOrdem.ToArray());
+    Config.Extra["ultimaAbertura"] =
+      DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+    try { Config.Salvar(); } catch { }
+    Log("Ordem dos cards por desempenho desde a ultima abertura: " +
+      string.Join(", ", nomesOrdem.ToArray()));
   }
   int TempoMinutos(string nome) {
     int minutos;
@@ -1204,8 +1398,11 @@ class Launcher : Form {
     try { Config.Salvar(); } catch { }
   }
   void AtualizarCardsInfo() {
+    string[] versoesAtuais = Versoes();
     for (int i = 0; i < 6; i++) {
       if (cards[i] == null) continue;
+      cards[i].Versao = versoesAtuais[i];
+      FormatarFpsCard(i);
       string textoShader;
       cards[i].ShaderOk = StatusShaders(Nomes[i], out textoShader);
       cards[i].ShaderTexto = textoShader;
@@ -1833,8 +2030,8 @@ class Launcher : Form {
     finally { fechamentoJogoEmAndamento = false; }
   }
   void AoFecharJogoInterno() {
-    MostrarFps();
     RegistrarHistorico();
+    MostrarFps();
     AtualizarCardsInfo();
     Log("Jogo fechou: FPS medio recalculado dos logs.");
     if (portJogando != null && inicioJogo != DateTime.MinValue) {
@@ -1842,20 +2039,33 @@ class Launcher : Form {
       if (minutos >= 1) {
         Config.Extra["tempo:" + portJogando] =
           (TempoMinutos(portJogando) + minutos).ToString();
-        // versao da sessao no historico
-        var hist = Historico(portJogando);
-        if (hist.Count > 0 && hist[hist.Count - 1][2] == "?") {
-          hist[hist.Count - 1][2] =
-            Versoes()[Array.IndexOf(Nomes, portJogando)];
-          var partes = new List<string>();
-          foreach (string[] ses in hist) partes.Add(string.Join("|", ses));
-          Config.Extra["hist:" + portJogando] = string.Join(";", partes.ToArray());
-        }
-        try { Config.Salvar(); } catch { }
         Log(portJogando + ": sessao de " + minutos + " min registrada (" +
           FormatarTempo(TempoMinutos(portJogando)) + " no total).");
-        AtualizarCardsInfo();
       }
+      // versao das sessoes deste periodo no historico: e o que liga a
+      // media a versao instalada (card sai do amarelo ao medir a atual)
+      var hist = Historico(portJogando);
+      bool carimbou = false;
+      foreach (string[] ses in hist) {
+        DateTime quandoSes;
+        if (ses[2] == "?" && DateTime.TryParseExact(ses[0],
+            "yyyy-MM-dd HH:mm",
+            System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out quandoSes) &&
+            quandoSes >= inicioJogo.AddMinutes(-2)) {
+          ses[2] = Versoes()[Array.IndexOf(Nomes, portJogando)];
+          carimbou = true;
+        }
+      }
+      if (carimbou) {
+        var partes = new List<string>();
+        foreach (string[] ses in hist) partes.Add(string.Join("|", ses));
+        Config.Extra["hist:" + portJogando] = string.Join(";", partes.ToArray());
+      }
+      try { Config.Salvar(); } catch { }
+      RegistrarHistorico();
+      MostrarFps();
+      AtualizarCardsInfo();
       string nome = portJogando;
       portJogando = null;
       inicioJogo = DateTime.MinValue;
@@ -1873,12 +2083,13 @@ class Launcher : Form {
     p.BackColor = Tema.Fundo;
     TituloPagina(p, "Jogar", "Seis ports, um save. Escolha e entre em Leonida.");
     var atualizarTodos = new BotaoPilula();
-    atualizarTodos.Text = "⟳  Atualizar todos os ports";
+    botaoAtualizarTodos = atualizarTodos;
     atualizarTodos.CorFundo = Tema.Roxo;
     atualizarTodos.Size = new Size(300, 46);
     atualizarTodos.Location = new Point(708, 30);
-    atualizarTodos.Click += (s, e) => AtualizarTodos();
+    atualizarTodos.Click += (s, e) => ClicarAtualizarTodos();
     p.Controls.Add(atualizarTodos);
+    AtualizarBotaoAtualizarTodos();
     string[] subs = {
       "o mais rápido medido no seu PC",
       "carregamento rápido · menu F1",
@@ -1958,7 +2169,7 @@ class Launcher : Form {
     fps.Size = new Size(260, 42);
     fps.Location = new Point(36, 662);
     fps.Name = "recalcularFps";
-    fps.Click += (s, e) => { MostrarFps(); RegistrarHistorico(); AtualizarCardsInfo(); };
+    fps.Click += (s, e) => { RegistrarHistorico(); MostrarFps(); AtualizarCardsInfo(); };
     p.Controls.Add(fps);
     var comparar = new BotaoPilula();
     comparar.Name = "comparar";
@@ -2082,13 +2293,8 @@ class Launcher : Form {
           Config.FpsSalvo[Nomes[i]] = salvo;
           mudou = true;
         }
-        cards[i].FpsTexto = "Média: " + valor.Replace(".", ",") + " FPS"; cards[i].DataFps = data;
-      } else if (Config.FpsSalvo.ContainsKey(Nomes[i])) {
-        string[] partes = Config.FpsSalvo[Nomes[i]].Split('|');
-        cards[i].FpsTexto = "Média: " + partes[0].Replace(".", ",") + " FPS"; cards[i].DataFps = partes[1];
-      } else {
-        cards[i].FpsTexto = "sem medição ainda";
       }
+      FormatarFpsCard(i);
       cards[i].Invalidate();
     }
     if (mudou) { try { Config.Salvar(); } catch { } }
@@ -2476,8 +2682,67 @@ class Launcher : Form {
     }
     return new[] { "?", "", "", "", "", "0" };
   }
+
+  // Botao "Atualizar todos": apagado enquanto verifica e quando nao
+  // tem update; acende (roxo vivo, com a quantidade) so se houver
+  // atualizacao de verdade em algum port instalado.
+  void AtualizarBotaoAtualizarTodos() {
+    if (botaoAtualizarTodos == null) return;
+    if (InvokeRequired) {
+      if (IsHandleCreated)
+        BeginInvoke(new Action(AtualizarBotaoAtualizarTodos));
+      return;
+    }
+    if (atualizandoTodos) {
+      botaoAtualizarTodos.Text = "⟳  Atualizando ports...";
+      botaoAtualizarTodos.Apagado = true;
+    } else if (updatesPendentes < 0) {
+      botaoAtualizarTodos.Text = "⟳  Verificando atualizações...";
+      botaoAtualizarTodos.Apagado = true;
+    } else if (updatesPendentes == 0 && verificacaoIncompleta) {
+      botaoAtualizarTodos.Text = "⚠  Verificação incompleta";
+      botaoAtualizarTodos.Apagado = true;
+    } else if (updatesPendentes == 0) {
+      botaoAtualizarTodos.Text = "✓  Todos os ports atualizados";
+      botaoAtualizarTodos.Apagado = true;
+    } else {
+      botaoAtualizarTodos.Text = updatesPendentes == 1
+        ? "⟳  Atualizar todos (1 update)"
+        : "⟳  Atualizar todos (" + updatesPendentes + " updates)";
+      botaoAtualizarTodos.Apagado = false;
+      botaoAtualizarTodos.CorFundo = Tema.Roxo;
+    }
+    botaoAtualizarTodos.Cursor = botaoAtualizarTodos.Apagado
+      ? Cursors.Default : Cursors.Hand;
+    botaoAtualizarTodos.Invalidate();
+  }
+  void ClicarAtualizarTodos() {
+    if (atualizandoTodos) return;
+    if (updatesPendentes < 0) {
+      MessageBox.Show("Ainda estou verificando se tem atualização dos ports.",
+        "Atualizar todos os ports");
+      return;
+    }
+    if (updatesPendentes == 0 && verificacaoIncompleta) {
+      new Thread(VerificarAtualizacoes).Start();
+      return;
+    }
+    if (updatesPendentes == 0) {
+      MessageBox.Show("Todos os ports já estão atualizados",
+        "Atualizar todos os ports");
+      return;
+    }
+    AtualizarTodos();
+  }
   void VerificarAtualizacoes() {
+    lock (infoUpdate) {
+      if (verificandoAtualizacoes) return;
+      verificandoAtualizacoes = true;
+    }
     try {
+      updatesPendentes = -1;
+      verificacaoIncompleta = false;
+      AtualizarBotaoAtualizarTodos();
       Log("Verificando atualizacoes nas fontes oficiais...");
       var fontes = new Dictionary<string, Func<string[]>> {
         { "Clancy", () => ReleaseGithub("ka1qux/clancy-larp", @"^Clancy-[\w.-]+\.zip$") },
@@ -2488,52 +2753,78 @@ class Launcher : Form {
       };
       string[] nomes = { "Clancy", "Bogdy", "VODKA-RDNA", "VODKA (OG)", "larp-more-better" };
       string[] instaladas = { VersaoClancy(), VersaoBogdy(), VersaoVodka(), VersaoVodkaOg(), VersaoLmb() };
+      int pendentes = 0, falhas = 0;
+      var fios = new List<Thread>();
+      // fontes em paralelo com timeout curto: verificacao rapida ao
+      // abrir, sem travar a janela nem segurar o botao aceso/apagado
       for (int i = 0; i < 5; i++) {
-        string nome = nomes[i];
-        try {
-          string[] rel = fontes[nome]();
-          infoUpdate[nome] = rel;
-          bool nova = CompararVersao(rel[0], instaladas[i]) > 0 && rel[1] != "";
-          // data da versao instalada: se ela e a mais nova, a fonte diz quando saiu
-          if (MesmaVersao(rel[0], instaladas[i]) && rel.Length > 3 && rel[3] != "")
-            RegistrarAtualizado(nome, instaladas[i], rel[3]);
-          string instaladaLocal = instaladas[i];
-          string[] relLocal = rel;
-          bool novaLocal = nova;
-          BeginInvoke(new Action(() => MostrarAtualizadoNoCard(nome, instaladaLocal)));
-          BeginInvoke(new Action(() => {
-            rotuloUpdate[nome].Text = "instalada: " + instaladaLocal + "   mais nova: " + relLocal[0] +
-              (novaLocal ? "  (tem atualizacao!)" : "  (atualizado)");
-            rotuloUpdate[nome].Width = 440;
-            rotuloUpdate[nome].ForeColor = novaLocal ? Tema.Dourado : Tema.Suave;
-            botaoUpdate[nome].Enabled = novaLocal; botaoUpdate[nome].Invalidate();
-            if (botaoNotas.ContainsKey(nome)) {
-              botaoNotas[nome].Enabled = relLocal[1] != "";
-              botaoNotas[nome].Invalidate();
-            }
-            if (novaLocal) {
-              int indiceCard = Array.IndexOf(Nomes, nome);
-              string faltandoCard2;
-              if (indiceCard >= 0 && PastaOk(nome, out faltandoCard2)) {
-                cards[indiceCard].BotaoJogar.Text = "⬇  ATUALIZAR";
-                cards[indiceCard].BotaoJogar.CorFundo = Tema.Roxo;
-                cards[indiceCard].BotaoJogar.AoClicar = () => AtualizarPort(nome);
-                cards[indiceCard].BotaoJogar.Invalidate();
+        int indice = i;
+        var fio = new Thread(() => {
+          string nome = nomes[indice];
+          string instaladaLocal = instaladas[indice];
+          try {
+            string[] rel = fontes[nome]();
+            lock (infoUpdate) infoUpdate[nome] = rel;
+            string faltando;
+            bool nova = CompararVersao(rel[0], instaladaLocal) > 0 &&
+              rel[1] != "" && PastaOk(nome, out faltando);
+            if (nova) Interlocked.Increment(ref pendentes);
+            if (MesmaVersao(rel[0], instaladaLocal) && rel.Length > 3 && rel[3] != "")
+              RegistrarAtualizado(nome, instaladaLocal, rel[3]);
+            string[] relLocal = rel;
+            bool novaLocal = nova;
+            BeginInvoke(new Action(() => MostrarAtualizadoNoCard(nome, instaladaLocal)));
+            BeginInvoke(new Action(() => {
+              if (rotuloUpdate.ContainsKey(nome)) {
+                rotuloUpdate[nome].Text = "instalada: " + instaladaLocal + "   mais nova: " + relLocal[0] +
+                  (novaLocal ? "  (tem atualizacao!)" : "  (atualizado)");
+                rotuloUpdate[nome].Width = 440;
+                rotuloUpdate[nome].ForeColor = novaLocal ? Tema.Dourado : Tema.Suave;
               }
-            }
-          }));
-          Log(nome + ": instalada " + instaladas[i] + ", mais nova " + rel[0]);
-        } catch (Exception ex) {
-          Log(nome + ": nao consegui verificar (" + MensagemAmigavel(ex) + ")");
-          string instalada = instaladas[i];
-          BeginInvoke(new Action(() => MostrarAtualizadoNoCard(nome, instalada)));
-        }
+              if (botaoUpdate.ContainsKey(nome)) {
+                botaoUpdate[nome].Enabled = novaLocal; botaoUpdate[nome].Invalidate();
+              }
+              if (botaoNotas.ContainsKey(nome)) {
+                botaoNotas[nome].Enabled = relLocal[1] != "";
+                botaoNotas[nome].Invalidate();
+              }
+              if (novaLocal) {
+                int indiceCard = Array.IndexOf(Nomes, nome);
+                if (indiceCard >= 0) {
+                  cards[indiceCard].BotaoJogar.Text = "⬇  ATUALIZAR";
+                  cards[indiceCard].BotaoJogar.CorFundo = Tema.Roxo;
+                  cards[indiceCard].BotaoJogar.AoClicar = () => AtualizarPort(nome);
+                  cards[indiceCard].BotaoJogar.Invalidate();
+                }
+              }
+            }));
+            Log(nome + ": instalada " + instaladaLocal + ", mais nova " + rel[0]);
+          } catch (Exception ex) {
+            Interlocked.Increment(ref falhas);
+            Log(nome + ": nao consegui verificar (" + MensagemAmigavel(ex) + ")");
+            BeginInvoke(new Action(() => MostrarAtualizadoNoCard(nome, instaladaLocal)));
+          }
+        });
+        fios.Add(fio);
+        fio.Start();
       }
-      BeginInvoke(new Action(() =>
-        rotuloUpdate["larp-amd"].Text = "instalada: " + VersaoLarp() + "   (sem fonte oficial)"));
-      Log("Verificacao pronta.");
+      foreach (var fio in fios) fio.Join();
+      updatesPendentes = pendentes;
+      verificacaoIncompleta = falhas > 0;
+      AtualizarBotaoAtualizarTodos();
+      BeginInvoke(new Action(() => {
+        if (rotuloUpdate.ContainsKey("larp-amd"))
+          rotuloUpdate["larp-amd"].Text = "instalada: " + VersaoLarp() + "   (sem fonte oficial)";
+      }));
+      Log("Verificacao pronta: " + pendentes + " update(s) pendente(s)" +
+        (falhas > 0 ? ", " + falhas + " fonte(s) nao responderam" : "") + ".");
     } catch (Exception ex) {
       Log("Erro na verificacao: " + ex.Message);
+      updatesPendentes = 0;
+      verificacaoIncompleta = true;
+      AtualizarBotaoAtualizarTodos();
+    } finally {
+      lock (infoUpdate) verificandoAtualizacoes = false;
     }
   }
   // Dispara o mecanismo oficial de preparar shaders do proprio port e
@@ -2841,7 +3132,10 @@ class Launcher : Form {
     new Thread(() => {
       try {
         InstalarAtualizacao(nome, infoUpdate[nome]);
-        BeginInvoke(new Action(() => RecarregarPaginas()));
+        BeginInvoke(new Action(() => {
+          RecarregarPaginas();
+          new Thread(VerificarAtualizacoes).Start();
+        }));
       } catch (Exception ex) { Log(nome + ": ERRO na atualizacao - " + MensagemAmigavel(ex)); }
     }).Start();
   }
@@ -3032,6 +3326,8 @@ class Launcher : Form {
       MessageBox.Show("O jogo esta aberto. Feche o jogo antes de atualizar.", "GTA 6 - Ports");
       return;
     }
+    atualizandoTodos = true;
+    AtualizarBotaoAtualizarTodos();
     new Thread(() => {
       var atualizados = new List<string>();
       var atuais = new List<string>();
@@ -3080,11 +3376,16 @@ class Launcher : Form {
         "\r\nFalhas: " + (falhas.Count == 0 ? "nenhuma" : string.Join("; ", falhas.ToArray()));
       Log("Atualizar todos pronto. " + resumo.Replace("\r\n", " | "));
       BeginInvoke(new Action(() => {
+        atualizandoTodos = false;
+        updatesPendentes = -1;
         RecarregarPaginas();
+        AtualizarBotaoAtualizarTodos();
         if (atualizados.Count == 0 && falhas.Count == 0)
           MessageBox.Show("Todos os ports já estão atualizados", "Atualizar todos os ports");
         else
           MessageBox.Show(resumo, "Atualizar todos os ports");
+        // reverifica: sem update novo, o botao volta a apagar
+        new Thread(VerificarAtualizacoes).Start();
       }));
     }).Start();
   }
@@ -3120,7 +3421,7 @@ class Launcher : Form {
         }
         AplicarPastaJogo(Caminhos.JogoDir);
         Log(nome + ": instalado em " + Config.Pastas[nome] + ". Botao virou Jogar.");
-        BeginInvoke(new Action(() => { RecarregarPaginas(); VerificarTudo(); }));
+        BeginInvoke(new Action(() => { RecarregarPaginas(); VerificarTudo(); new Thread(VerificarAtualizacoes).Start(); }));
       } catch (Exception ex) {
         Log(nome + ": ERRO ao baixar - " + MensagemAmigavel(ex));
         BeginInvoke(new Action(() => RecarregarPaginas()));
@@ -3223,7 +3524,9 @@ class Launcher : Form {
     }
     MostrarPagina(atual);
     AplicarEscala();
+    RegistrarHistorico();
     MostrarFps();
+    AtualizarCardsInfo();
   }
   Panel PaginaPastas() {
     var p = new Panel();
@@ -3543,7 +3846,7 @@ class Launcher : Form {
     int rodape = (int)(72 * fs);
     int alturaUtil = paginaH - topo - rodape;
     int cardH = (alturaUtil - (linhas - 1) * gap) / linhas;
-    cardH = Limitar(cardH, 238, 620);
+    cardH = Limitar(cardH, 260, 620);
     int gradeH = linhas * cardH + (linhas - 1) * gap;
     int y0 = topo + Math.Max(0, (alturaUtil - gradeH) / 3);
     for (int pos = 0; pos < 6; pos++) {
@@ -3912,8 +4215,10 @@ class Launcher : Form {
       }
     }
     AplicarEscala();
-    MostrarFps();
     RegistrarHistorico();
+    MostrarFps();
+    OrdenarCardsPorDesempenho();
+    AplicarEscala();
     EstimarTempoDosLogs();
     AtualizarCardsInfo();
     FotografarSaves();
@@ -4085,7 +4390,7 @@ static class ChecadorVersoes {
         return File.ReadAllText(Caminhos.ClancyDir + @"\VERSION").Trim();
       if (nome == "Bogdy") {
         string t = File.ReadAllText(Caminhos.BogdyDir + @"\README.md");
-        var m = Regex.Match(t, @"Bogdy V([\d]+(?:\.[\d]+)*(?:-[\w.]+)?)");
+        var m = Regex.Match(t, @"Bogdy V?([\d]+(?:\.[\d]+)*(?:-[\w.]+)?)");
         return m.Success ? m.Groups[1].Value : "?";
       }
       if (nome == "larp-more-better") {
