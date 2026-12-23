@@ -1667,19 +1667,23 @@ class Launcher : Form {
       valores["Pedestres"] = "50%";
       valores["Transito"] = "50%";
       valores["Distancia de desenho"] = "50%";
-    } else { // Desempenho 60: mira 30 de base + FG 2x
+    } else { // Desempenho 60: perfil unico 23/12 (3440x1440 ultrawide,
+      // series-s/medium, FSR balanced, FG 2x, densidade 40%, mira 60 exibidos)
       valores["Console"] = "series-s";
-      valores["Preset grafico"] = "low";
-      valores["Upscaler FSR"] = "fsr performance";
+      valores["Preset grafico"] = "medium";
+      valores["Resolucao"] = "3440x1440";
+      valores["Ultrawide"] = "true";
+      valores["VSync"] = port == "Clancy" ? "off" : "false";
+      valores["Upscaler FSR"] = "fsr balanced";
       valores["Upscaler"] = "fsr";
-      valores["Modo do upscaler"] = "performance";
+      valores["Modo do upscaler"] = "balanced";
       valores["Geracao de quadros"] = port == "Clancy" ? "fsr 2x" : "2x";
       valores["Gerador (FSR/XeSS)"] = "fsr";
       valores["Versao do FSR"] = "4";
-      valores["Detalhe de textura"] = "2 levels down";
-      valores["Pedestres"] = "35%";
-      valores["Transito"] = "35%";
-      valores["Distancia de desenho"] = "35%";
+      valores["Detalhe de textura"] = "1 level down";
+      valores["Pedestres"] = "40%";
+      valores["Transito"] = "40%";
+      valores["Distancia de desenho"] = "50%";
       valores["Limite de FPS"] = "60";
     }
     if (port == "larp-amd") {
@@ -2091,7 +2095,7 @@ class Launcher : Form {
   List<Campo> DefinirCampos(string port) {
     var lista = new List<Campo>();
     string[] resolucoes = { "1920x1080", "2560x1440", "3440x1440" };
-    string[] densidades = { "25%", "35%", "50%", "75%", "100%" };
+    string[] densidades = { "25%", "35%", "40%", "50%", "75%", "100%" };
     if (port == "Clancy") {
       lista.Add(new Campo("Console", Caminhos.ClancyIni, "console", new[] { "series-s", "series-x" }));
       lista.Add(new Campo("Resolucao", Caminhos.ClancyIni, "resolution", resolucoes));
