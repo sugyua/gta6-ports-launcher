@@ -103,6 +103,38 @@ static class Util {
     if (!File.Exists(arquivo)) return;
     string bak = arquivo + ".bak-" + DateTime.Now.ToString("yyyyMMdd-HHmmss");
     File.Copy(arquivo, bak, true);
+    LimparBaksAntigos(arquivo, bak);
+  }
+  // Regra do Marcio (22/12/2026): ao atualizar um port, apagar o backup
+  // anterior para nao gastar espaco. So fica o backup mais recente de cada
+  // port/arquivo; save, mods, config atual e a pasta em uso nunca sao tocados.
+  public static void LimparBackupsAntigos(string pastaBase, string manter) {
+    try {
+      string pai = Path.GetDirectoryName(pastaBase);
+      string nome = Path.GetFileName(pastaBase);
+      if (pai == null || !Directory.Exists(pai)) return;
+      var backups = new List<string>(Directory.GetDirectories(pai, nome + "-backup-*"));
+      backups.Sort();
+      if (manter == null && backups.Count > 0) manter = backups[backups.Count - 1];
+      foreach (string d in backups) {
+        if (manter != null && string.Equals(d, manter, StringComparison.OrdinalIgnoreCase)) continue;
+        try { Directory.Delete(d, true); } catch { }
+      }
+    } catch { }
+  }
+  public static void LimparBaksAntigos(string arquivo, string manter) {
+    try {
+      string pai = Path.GetDirectoryName(arquivo);
+      string nome = Path.GetFileName(arquivo);
+      if (pai == null || !Directory.Exists(pai)) return;
+      var baks = new List<string>(Directory.GetFiles(pai, nome + ".bak-*"));
+      baks.Sort();
+      if (manter == null && baks.Count > 0) manter = baks[baks.Count - 1];
+      foreach (string f in baks) {
+        if (manter != null && string.Equals(f, manter, StringComparison.OrdinalIgnoreCase)) continue;
+        try { File.Delete(f); } catch { }
+      }
+    } catch { }
   }
   public static string LerIni(string arquivo, string chave) {
     if (!File.Exists(arquivo)) return "";
@@ -1244,10 +1276,11 @@ class Launcher : Form {
       if (Directory.Exists(origem)) Util.CopiarPasta(origem, Path.Combine(guarda, item));
       else if (File.Exists(origem)) File.Copy(origem, Path.Combine(guarda, item), true);
     }
+    string backupCriado = null;
     if (Directory.Exists(pasta) && Directory.GetFiles(pasta).Length > 0) {
-      string backup = pasta + "-backup-" + DateTime.Now.ToString("yyyyMMdd-HHmmss");
-      Log(nome + ": backup em " + backup);
-      Util.CopiarPasta(pasta, backup);
+      backupCriado = pasta + "-backup-" + DateTime.Now.ToString("yyyyMMdd-HHmmss");
+      Log(nome + ": backup em " + backupCriado);
+      Util.CopiarPasta(pasta, backupCriado);
     }
     Directory.CreateDirectory(pasta);
     Log(nome + ": instalando...");
@@ -1278,7 +1311,10 @@ class Launcher : Form {
       else if (File.Exists(origem)) File.Copy(origem, destino, true);
     }
     RegistrarAtualizado(nome, versao, rel.Length > 3 ? rel[3] : "");
-    Log(nome + ": atualizado para " + versao + "! Save, mods e configs preservados.");
+    // so o backup mais recente fica; os anteriores e a pasta temporaria saem
+    Util.LimparBackupsAntigos(pasta, backupCriado);
+    try { if (Directory.Exists(temp)) Directory.Delete(temp, true); } catch { }
+    Log(nome + ": atualizado para " + versao + "! Save, mods e configs preservados. Backups anteriores apagados.");
     BeginInvoke(new Action(() => {
       if (rotuloUpdate.ContainsKey(nome)) {
         rotuloUpdate[nome].Text = "instalada: " + versao + "  (atualizado agora)";
@@ -1337,8 +1373,10 @@ class Launcher : Form {
       string carimbo = DateTime.Now.ToString("yyyyMMdd-HHmmss");
       foreach (var kv in pastas) {
         if (kv.Value == fontePasta) continue;
-        if (Directory.Exists(kv.Value))
+        if (Directory.Exists(kv.Value)) {
           Util.CopiarPasta(kv.Value, kv.Value + "-backup-" + carimbo);
+          Util.LimparBackupsAntigos(kv.Value, kv.Value + "-backup-" + carimbo);
+        }
         Util.CopiarPasta(fontePasta, kv.Value);
         Log("Save copiado para " + kv.Key);
       }
