@@ -477,6 +477,170 @@ class CardPort : Control {
   }
 }
 
+// Janela propria de progresso da preparacao de shaders (22/12/2026).
+// Antes o launcher abria um cmd solto: se ele abrisse atras de outra
+// janela, em outro monitor ou fechasse com erro, o Marcio nao via nada
+// compilando e o log dizia que a janela tinha aberto. Agora o progresso
+// fica numa janela do proprio launcher, trazida para a frente, com
+// porcentagem, tempo decorrido, ultimas linhas e botao de cancelar.
+class JanelaProgresso : Form {
+  public Action AoCancelar;
+  public bool Rodando = true;
+  Label status, detalhe;
+  ProgressBar barra;
+  TextBox saida;
+  Button botaoCancelar, botaoFechar;
+  System.Windows.Forms.Timer relogio;
+  DateTime inicio = DateTime.Now;
+  string detalheBase = "";
+  public JanelaProgresso(string nome, string cacheDir) {
+    Text = "Preparando shaders - " + nome;
+    ClientSize = new Size(680, 440);
+    MinimumSize = new Size(560, 360);
+    StartPosition = FormStartPosition.CenterScreen;
+    BackColor = Tema.Fundo;
+    ForeColor = Tema.Texto;
+    try {
+      string ico = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "vi.ico");
+      if (File.Exists(ico)) Icon = new Icon(ico);
+    } catch { }
+    var titulo = new Label();
+    titulo.Text = "Preparando shaders do " + nome;
+    titulo.Font = Tema.F(16, true);
+    titulo.ForeColor = Tema.Texto;
+    titulo.Location = new Point(24, 18);
+    titulo.AutoSize = true;
+    Controls.Add(titulo);
+    status = new Label();
+    status.Text = "Iniciando o mecanismo oficial do port...";
+    status.Font = Tema.F(11, true);
+    status.ForeColor = Tema.Dourado;
+    status.Location = new Point(26, 58);
+    status.AutoSize = true;
+    Controls.Add(status);
+    barra = new ProgressBar();
+    barra.Location = new Point(24, 92);
+    barra.Size = new Size(632, 26);
+    barra.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+    barra.Minimum = 0;
+    barra.Maximum = 100;
+    barra.Style = ProgressBarStyle.Marquee;
+    Controls.Add(barra);
+    detalhe = new Label();
+    detalhe.Font = Tema.F(10, false);
+    detalhe.ForeColor = Tema.Suave;
+    detalhe.Location = new Point(26, 126);
+    detalhe.AutoSize = true;
+    Controls.Add(detalhe);
+    detalheBase = "Cache: " + cacheDir;
+    AtualizarDetalhe();
+    saida = new TextBox();
+    saida.Multiline = true;
+    saida.ReadOnly = true;
+    saida.ScrollBars = ScrollBars.Vertical;
+    saida.Location = new Point(24, 156);
+    saida.Size = new Size(632, 206);
+    saida.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+    saida.BackColor = Color.FromArgb(10, 10, 13);
+    saida.ForeColor = Tema.Suave;
+    saida.BorderStyle = BorderStyle.None;
+    saida.Font = new Font("Consolas", 9);
+    Controls.Add(saida);
+    botaoCancelar = new Button();
+    botaoCancelar.Text = "Cancelar compilacao";
+    botaoCancelar.Font = Tema.F(10.5f, true);
+    botaoCancelar.Size = new Size(210, 42);
+    botaoCancelar.Location = new Point(446, 378);
+    botaoCancelar.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
+    botaoCancelar.BackColor = Tema.Rosa;
+    botaoCancelar.ForeColor = Color.White;
+    botaoCancelar.FlatStyle = FlatStyle.Flat;
+    botaoCancelar.Click += (s, e) => {
+      if (Rodando && AoCancelar != null) {
+        botaoCancelar.Enabled = false;
+        status.Text = "Cancelando...";
+        AoCancelar();
+      }
+    };
+    Controls.Add(botaoCancelar);
+    botaoFechar = new Button();
+    botaoFechar.Text = "Fechar";
+    botaoFechar.Font = Tema.F(10.5f, true);
+    botaoFechar.Size = new Size(130, 42);
+    botaoFechar.Location = new Point(24, 378);
+    botaoFechar.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
+    botaoFechar.BackColor = Color.FromArgb(60, 60, 74);
+    botaoFechar.ForeColor = Tema.Texto;
+    botaoFechar.FlatStyle = FlatStyle.Flat;
+    botaoFechar.Enabled = false;
+    botaoFechar.Click += (s, e) => Close();
+    Controls.Add(botaoFechar);
+    relogio = new System.Windows.Forms.Timer();
+    relogio.Interval = 1000;
+    relogio.Tick += (s, e) => AtualizarDetalhe();
+    relogio.Start();
+    FormClosing += (s, e) => {
+      if (!Rodando) return;
+      e.Cancel = true;
+      var r = MessageBox.Show("A compilacao ainda esta rodando. Cancelar agora?",
+        Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+      if (r == DialogResult.Yes && AoCancelar != null) {
+        botaoCancelar.Enabled = false;
+        status.Text = "Cancelando...";
+        AoCancelar();
+      }
+    };
+  }
+  void AtualizarDetalhe() {
+    TimeSpan t = DateTime.Now - inicio;
+    detalhe.Text = detalheBase + "   |   rodando ha " +
+      ((int)t.TotalMinutes).ToString("00") + ":" + t.Seconds.ToString("00");
+  }
+  public void TrazerParaFrente() {
+    if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+    Show();
+    BringToFront();
+    Activate();
+    TopMost = true;
+    TopMost = false;
+  }
+  public void Progresso(string textoStatus, int porcento) {
+    if (InvokeRequired) {
+      BeginInvoke(new Action<string, int>(Progresso), textoStatus, porcento);
+      return;
+    }
+    if (!Rodando) return;
+    status.Text = textoStatus;
+    if (porcento >= 0) {
+      barra.Style = ProgressBarStyle.Continuous;
+      barra.Value = Math.Max(0, Math.Min(100, porcento));
+    }
+  }
+  public void Linha(string linha) {
+    if (InvokeRequired) { BeginInvoke(new Action<string>(Linha), linha); return; }
+    if (saida.TextLength > 60000) saida.Text = saida.Text.Substring(30000);
+    saida.AppendText(linha + "\r\n");
+  }
+  public void Terminar(bool ok, string textoStatus) {
+    if (InvokeRequired) {
+      BeginInvoke(new Action<bool, string>(Terminar), ok, textoStatus);
+      return;
+    }
+    Rodando = false;
+    relogio.Stop();
+    TimeSpan t = DateTime.Now - inicio;
+    status.Text = textoStatus;
+    status.ForeColor = ok ? Color.FromArgb(80, 220, 140) : Tema.Rosa;
+    barra.Style = ProgressBarStyle.Continuous;
+    if (ok) barra.Value = 100;
+    detalhe.Text = detalheBase + "   |   tempo total " +
+      ((int)t.TotalMinutes).ToString("00") + ":" + t.Seconds.ToString("00");
+    botaoCancelar.Enabled = false;
+    botaoFechar.Enabled = true;
+    TrazerParaFrente();
+  }
+}
+
 class Launcher : Form {
   static readonly string[] Nomes = { "Clancy", "Bogdy", "VODKA-RDNA", "larp-amd", "VODKA (OG)", "larp-more-better" };
   CardPort[] cards = new CardPort[6];
@@ -492,6 +656,9 @@ class Launcher : Form {
   Dictionary<string, string[]> infoUpdate = new Dictionary<string, string[]>();
   Dictionary<string, Label> rotuloUpdate = new Dictionary<string, Label>();
   Dictionary<string, BotaoPilula> botaoUpdate = new Dictionary<string, BotaoPilula>();
+  JanelaProgresso janelaShaders;
+  Process processoShaders;
+  bool shadersCancelado;
 
     string VersaoClancy() {
     try { return File.ReadAllText(Caminhos.ClancyDir + @"\VERSION").Trim(); } catch { return "?"; }
@@ -1167,11 +1334,35 @@ class Launcher : Form {
       Log("Erro na verificacao: " + ex.Message);
     }
   }
-  // dispara o mecanismo oficial de preparar shaders do proprio port,
-  // numa janela de terminal visivel com o progresso dele
-  void PrepararShaders(string nome) {
+  // Dispara o mecanismo oficial de preparar shaders do proprio port e
+  // mostra o progresso numa janela do launcher (ver JanelaProgresso).
+  // Correcao de 22/12/2026 (relato do Marcio: clicou no larp-amd, o log
+  // disse "janela de progresso aberta" e nada apareceu compilando):
+  //  - sem LARP_CACHE_DIR o larp-amd gravava o cache em
+  //    %LOCALAPPDATA%\larp\cache, lugar que o jogo dele nao usa (o
+  //    launcher oficial usa <port>\cache); idem VODKAs, cujo cache e o
+  //    cacheDir da config deles. Agora as variaveis vao certas.
+  //  - o cmd solto podia abrir atras/em outro monitor e fechava na
+  //    hora se desse erro (o "&& pause" so pausava em caso de sucesso).
+  //    Agora a saida e lida pelo launcher, com progresso, erro visivel,
+  //    log salvo e cancelamento; nada roda escondido.
+  void PrepararShaders(string nome) { PrepararShaders(nome, true); }
+  string LerCaminhoJson(string arquivo, string chave, string padrao) {
+    try {
+      string txt = File.ReadAllText(arquivo);
+      var m = Regex.Match(txt, "\"" + chave + "\"\\s*:\\s*\"([^\"]+)\"");
+      if (m.Success) return m.Groups[1].Value.Replace("\\\\", "\\");
+    } catch { }
+    return padrao;
+  }
+  void PrepararShaders(string nome, bool confirmar) {
+    if (janelaShaders != null && !janelaShaders.IsDisposed) {
+      janelaShaders.TrazerParaFrente();
+      Log(nome + ": a preparacao de shaders ja esta rodando (janela trazida para a frente).");
+      return;
+    }
     if (Util.JogoAberto()) {
-      MessageBox.Show("O jogo esta aberto. Feche o jogo antes de preparar os shaders.", "GTA 6 - Ports");
+      MessageBox.Show("O jogo (ou uma preparacao de shaders) esta aberto. Feche antes de preparar os shaders.", "GTA 6 - Ports");
       return;
     }
     string faltando;
@@ -1179,36 +1370,180 @@ class Launcher : Form {
       MessageBox.Show("O " + nome + " nao esta instalado (falta " + faltando + ").", "GTA 6 - Ports");
       return;
     }
-    var resposta = MessageBox.Show(
-      "Preparar os shaders do " + nome + " agora?\r\n\r\n" +
-      "Isso usa o mecanismo oficial do proprio port, sem abrir o jogo. " +
-      "Pode demorar vários minutos e o PC fica bem ocupado; só precisa uma vez " +
-      "por versão do port e do driver da placa. O progresso aparece na janela que vai abrir.",
-      "Preparar shaders - " + nome, MessageBoxButtons.YesNo, MessageBoxIcon.Information);
-    if (resposta != DialogResult.Yes) return;
-    try {
-      var psi = new ProcessStartInfo();
-      psi.UseShellExecute = true;
-      if (nome == "Bogdy") {
-        // PREPARAR.cmd oficial do Bogdy; pwsh portatil da pasta dele entra no PATH
-        psi.FileName = "cmd.exe";
-        psi.Arguments = "/c set PATH=" + Caminhos.BogdyDir + "\\pwsh;%PATH% && \"" +
-          Caminhos.BogdyDir + "\\PREPARAR.cmd\" && pause";
-        psi.WorkingDirectory = Caminhos.BogdyDir;
-      } else {
-        string exe = nome == "larp-amd" ? Caminhos.LarpDir + "\\bin\\larp.exe"
-          : nome == "VODKA (OG)" ? Caminhos.VodkaOgDir + "\\vodka.exe"
-          : Caminhos.VodkaDir + "\\vodka.exe";
-        psi.FileName = "cmd.exe";
-        psi.Arguments = "/c \"" + exe + "\" prepare-shaders \"" + Caminhos.JogoDir +
-          "\" --pipelines && pause";
-        psi.WorkingDirectory = Path.GetDirectoryName(exe);
-      }
-      Process.Start(psi);
-      Log(nome + ": preparando shaders pelo mecanismo oficial do port (janela de progresso aberta).");
-    } catch (Exception ex) {
-      MessageBox.Show("Nao consegui iniciar a preparacao: " + ex.Message, "GTA 6 - Ports");
+    // comando oficial de cada port + cache que o jogo realmente usa
+    var psi = new ProcessStartInfo();
+    psi.UseShellExecute = false;
+    psi.CreateNoWindow = true;
+    psi.RedirectStandardOutput = true;
+    psi.RedirectStandardError = true;
+    string cacheDir, logArquivo;
+    if (nome == "Bogdy") {
+      cacheDir = Caminhos.BogdyDir;
+      logArquivo = Caminhos.BogdyDir + @"\prepare-shaders.log";
+      psi.FileName = "cmd.exe";
+      psi.Arguments = "/c \"\"" + Caminhos.BogdyDir + "\\PREPARAR.cmd\"\"";
+      psi.WorkingDirectory = Caminhos.BogdyDir;
+      psi.EnvironmentVariables["PATH"] = Caminhos.BogdyDir + "\\pwsh;" +
+        Environment.GetEnvironmentVariable("PATH");
+    } else if (nome == "larp-amd") {
+      cacheDir = Caminhos.LarpDir + @"\cache";
+      logArquivo = Caminhos.LarpDir + @"\logs\prepare-shaders.log";
+      psi.FileName = Caminhos.LarpDir + @"\bin\larp.exe";
+      psi.Arguments = "prepare-shaders \"" + Caminhos.JogoDir + "\" --pipelines";
+      psi.WorkingDirectory = Caminhos.LarpDir;
+      psi.EnvironmentVariables["LARP_CACHE_DIR"] = cacheDir;
+      psi.EnvironmentVariables["LARP_DATA_DIR"] = Caminhos.LarpDir + @"\data";
+      if (Directory.Exists(Caminhos.LarpDir + @"\bin\fsr"))
+        psi.EnvironmentVariables["LARP_FSR_PATH"] = Caminhos.LarpDir + @"\bin\fsr";
+      if (Directory.Exists(Caminhos.LarpDir + @"\bin\dlss"))
+        psi.EnvironmentVariables["LARP_DLSS_PATH"] = Caminhos.LarpDir + @"\bin\dlss";
+    } else {
+      bool og = nome == "VODKA (OG)";
+      string pasta = og ? Caminhos.VodkaOgDir : Caminhos.VodkaDir;
+      string json = og ? Caminhos.VodkaOgJson : Caminhos.VodkaJson;
+      string app = og ? @"\app.skuza.vodka" : @"\app.vglalala.vodka-rdna";
+      cacheDir = LerCaminhoJson(json, "cacheDir", Caminhos.AppData + app + @"\cache");
+      logArquivo = Caminhos.AppData + app + @"\logs\prepare-shaders.log";
+      psi.FileName = pasta + @"\vodka.exe";
+      psi.Arguments = "prepare-shaders \"" + Caminhos.JogoDir + "\" --pipelines";
+      psi.WorkingDirectory = pasta;
+      psi.EnvironmentVariables["LARP_CACHE_DIR"] = cacheDir;
+      psi.EnvironmentVariables["LARP_DATA_DIR"] =
+        LerCaminhoJson(json, "dataDir", pasta + @"\data");
+      if (Directory.Exists(pasta + @"\fsr"))
+        psi.EnvironmentVariables["LARP_FSR_PATH"] = pasta + @"\fsr";
     }
+    // nenhuma variavel LARP_* herdada do ambiente (o launcher oficial do
+    // larp-amd limpa todas antes de definir as dele)
+    var herdadas = new List<string>();
+    foreach (System.Collections.DictionaryEntry kv in psi.EnvironmentVariables)
+      if (((string)kv.Key).StartsWith("LARP_")) herdadas.Add((string)kv.Key);
+    foreach (string k in herdadas)
+      if (k != "LARP_CACHE_DIR" && k != "LARP_DATA_DIR" &&
+          k != "LARP_FSR_PATH" && k != "LARP_DLSS_PATH")
+        psi.EnvironmentVariables.Remove(k);
+    if (confirmar) {
+      var resposta = MessageBox.Show(
+        "Preparar os shaders do " + nome + " agora?\r\n\r\n" +
+        "Isso usa o mecanismo oficial do proprio port, sem abrir o jogo. " +
+        "Pode demorar varios minutos (o larp-amd fala em ~20 min na primeira vez) " +
+        "e o PC fica bem ocupado; so precisa uma vez por versao do port e do " +
+        "driver da placa.\r\n\r\nO progresso aparece numa janela do launcher, " +
+        "que voce pode cancelar quando quiser.\r\nCache: " + cacheDir,
+        "Preparar shaders - " + nome, MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+      if (resposta != DialogResult.Yes) return;
+    }
+    try {
+      Directory.CreateDirectory(cacheDir);
+      Directory.CreateDirectory(Path.GetDirectoryName(logArquivo));
+    } catch { }
+    var janela = new JanelaProgresso(nome, cacheDir);
+    janelaShaders = janela;
+    shadersCancelado = false;
+    janela.AoCancelar = () => CancelarShaders(nome);
+    janela.FormClosed += (s, e) => { if (janelaShaders == janela) janelaShaders = null; };
+    janela.Show(this);
+    janela.TrazerParaFrente();
+    DateTime comeco = DateTime.Now;
+    try {
+      processoShaders = Process.Start(psi);
+    } catch (Exception ex) {
+      janela.Terminar(false, "Nao consegui iniciar: " + ex.Message);
+      Log(nome + ": ERRO ao iniciar a preparacao de shaders - " + ex.Message);
+      processoShaders = null;
+      return;
+    }
+    Log(nome + ": preparando shaders (progresso na janela do launcher; cache em " +
+      cacheDir + "; log em " + logArquivo + ").");
+    janela.Linha("Comando: " + psi.FileName + " " + psi.Arguments);
+    janela.Linha("Cache: " + cacheDir);
+    var travaLog = new object();
+    StreamWriter log = null;
+    try { log = new StreamWriter(logArquivo, false, new UTF8Encoding(false)); } catch { }
+    var leitores = new List<Thread>();
+    foreach (StreamReader fluxo in new[] { processoShaders.StandardOutput,
+                                           processoShaders.StandardError }) {
+      StreamReader f = fluxo;
+      var t = new Thread(() => LerSaidaShaders(f, janela, log, travaLog));
+      t.IsBackground = true;
+      t.Start();
+      leitores.Add(t);
+    }
+    new Thread(() => {
+      processoShaders.WaitForExit();
+      foreach (Thread t in leitores) t.Join(3000);
+      int codigo = processoShaders.ExitCode;
+      bool cancelado = shadersCancelado;
+      lock (travaLog) { if (log != null) { try { log.Flush(); log.Close(); } catch { } } }
+      processoShaders = null;
+      TimeSpan dur = DateTime.Now - comeco;
+      string tempo = ((int)dur.TotalMinutes) + " min " + dur.Seconds + " s";
+      if (cancelado) {
+        janela.Terminar(false, "Compilacao cancelada (" + tempo + ").");
+        Log(nome + ": preparacao de shaders CANCELADA apos " + tempo + ".");
+      } else if (codigo == 0) {
+        janela.Terminar(true, "Shaders prontos! (" + tempo + ")");
+        Log(nome + ": shaders preparados com sucesso em " + tempo + ".");
+      } else {
+        janela.Terminar(false, "Falhou (codigo " + codigo + ", " + tempo +
+          "). Veja as ultimas linhas acima e o log.");
+        Log(nome + ": preparacao de shaders FALHOU (codigo " + codigo + ") apos " +
+          tempo + ". Log: " + logArquivo);
+      }
+    }).Start();
+  }
+  void CancelarShaders(string nome) {
+    shadersCancelado = true;
+    try {
+      if (processoShaders != null && !processoShaders.HasExited) {
+        var psi = new ProcessStartInfo("taskkill.exe",
+          "/PID " + processoShaders.Id + " /T /F");
+        psi.UseShellExecute = false;
+        psi.CreateNoWindow = true;
+        Process.Start(psi);
+      }
+    } catch { }
+    Log(nome + ": cancelando a preparacao de shaders...");
+  }
+  // le a saida do port: grava tudo no log e mostra progresso/linhas uteis
+  void LerSaidaShaders(StreamReader fluxo, JanelaProgresso janela,
+      StreamWriter log, object travaLog) {
+    DateTime ultimaLinha = DateTime.MinValue;
+    try {
+      string linha;
+      while ((linha = fluxo.ReadLine()) != null) {
+        string limpa = Regex.Replace(linha, "\x1b\\[[0-9;]*m", "").Trim();
+        if (limpa == "") continue;
+        lock (travaLog) {
+          if (log != null) { try { log.WriteLine(limpa); log.Flush(); } catch { } }
+        }
+        var mp = Regex.Match(limpa,
+          @"\b(READING|PROGRESS|COMPILING|BUILDING)\s+(\d+)\s*/\s*(\d+)",
+          RegexOptions.IgnoreCase);
+        if (mp.Success) {
+          int feito = int.Parse(mp.Groups[2].Value);
+          int total = Math.Max(1, int.Parse(mp.Groups[3].Value));
+          int porcento = (int)(100L * feito / total);
+          string fase = mp.Groups[1].Value.ToUpperInvariant() == "READING"
+            ? "Lendo os shaders do jogo" : "Compilando shaders e pipelines";
+          janela.Progresso(fase + ": " + feito + "/" + total +
+            " (" + porcento + "%)", porcento);
+          janela.Linha(mp.Groups[1].Value.ToUpperInvariant() + " " +
+            feito + "/" + total);
+          ultimaLinha = DateTime.Now;
+          continue;
+        }
+        bool importante = limpa.IndexOf("cache_dir", StringComparison.OrdinalIgnoreCase) >= 0 ||
+          limpa.IndexOf("error", StringComparison.OrdinalIgnoreCase) >= 0 ||
+          limpa.IndexOf("erro", StringComparison.OrdinalIgnoreCase) >= 0 ||
+          limpa.IndexOf("warn", StringComparison.OrdinalIgnoreCase) >= 0 ||
+          limpa.IndexOf("fail", StringComparison.OrdinalIgnoreCase) >= 0;
+        if (importante || (DateTime.Now - ultimaLinha).TotalMilliseconds > 1500) {
+          janela.Linha(limpa.Length > 170 ? limpa.Substring(0, 170) + "..." : limpa);
+          ultimaLinha = DateTime.Now;
+        }
+      }
+    } catch { }
   }
   void AtualizarPort(string nome) {
     if (Util.JogoAberto()) {
@@ -2219,7 +2554,9 @@ class Launcher : Form {
         }
       }
     } catch { }
+    string prepararTeste = null;
     foreach (string a in argsTeste) {
+      if (a.StartsWith("--preparar=")) prepararTeste = a.Substring(11);
       if (a.StartsWith("--maximizado")) WindowState = FormWindowState.Maximized;
       if (a.StartsWith("--pagina=")) {
         var mp = Regex.Match(a, @"(\d+)");
@@ -2239,6 +2576,10 @@ class Launcher : Form {
       jogoEstavaAberto = aberto;
     };
     relogio.Start();
+    if (prepararTeste != null && Array.IndexOf(Nomes, prepararTeste) >= 0) {
+      string alvo = prepararTeste;
+      Shown += (s, e) => { MostrarPagina(2); PrepararShaders(alvo, false); };
+    }
     Log("Launcher pronto. Clancy " + VersaoClancy() + " · Bogdy " + VersaoBogdy() +
       " · VODKA-RDNA " + VersaoVodka() + " · larp-amd " + VersaoLarp() +
       " · VODKA OG " + VersaoVodkaOg() + " · larp-more-better " + VersaoLmb());
