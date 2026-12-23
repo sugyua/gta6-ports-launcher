@@ -1121,7 +1121,7 @@ class Launcher : Form {
       : "⚠ falta compilar shaders";
     return 0;
   }
-  string[] LogsDoPort(string nome) {
+  static string[] LogsDoPort(string nome) {
     if (nome == "Clancy") return new[] {
       Caminhos.ClancyDir + @"\logs\play.log", Caminhos.ClancyDir + @"\logs\play.log.err" };
     if (nome == "Bogdy") {
@@ -1462,8 +1462,28 @@ class Launcher : Form {
     botaoAvisos.CorFundo = ligado ? Tema.Roxo : Color.FromArgb(60, 60, 74);
     botaoAvisos.Invalidate();
   }
-  // tradutor de erro: le o fim do log e explica em portugues
+  // tradutor de sessao/erro: le o log e explica em portugues, sem chute.
+  // Fechamento normal vira resumo da sessao; causa so entra com linha de
+  // evidencia real no log; aviso (ex. commit alto) nao vira "causa".
   void TraduzirErro(string nome, bool automatico) {
+    int causas;
+    string texto = MontarTraducao(nome, out causas);
+    if (texto == null) {
+      if (!automatico) MessageBox.Show("Nenhum log encontrado do " + nome + ".",
+        "Tradutor de erro");
+      return;
+    }
+    // automatico: so interrompe se houver causa real com evidencia;
+    // fechamento normal (com ou sem aviso) nao abre janela sozinho
+    if (automatico && causas == 0) return;
+    try {
+      File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,
+        "tradutor-ultima.txt"), texto);
+    } catch { }
+    new JanelaInfo("Tradutor de erro - " + nome, texto, null).Show(this);
+  }
+  static string MontarTraducao(string nome, out int causas) {
+    causas = 0;
     string logArquivo = null;
     DateTime maisNovo = DateTime.MinValue;
     foreach (string log in LogsDoPort(nome)) {
@@ -1473,13 +1493,16 @@ class Launcher : Form {
         logArquivo = log;
       }
     }
-    if (logArquivo == null) {
-      if (!automatico) MessageBox.Show("Nenhum log encontrado do " + nome + ".",
-        "Tradutor de erro");
-      return;
-    }
-    string txt = "";
+    if (logArquivo == null) return null;
+    string txt = "", cabeca = "";
     try {
+      using (var fs = File.OpenRead(logArquivo)) {
+        using (var sr = new StreamReader(fs)) {
+          char[] buf = new char[8192];
+          int lidos = sr.Read(buf, 0, buf.Length);
+          cabeca = new string(buf, 0, lidos);
+        }
+      }
       using (var fs = File.OpenRead(logArquivo)) {
         long inicio = Math.Max(0, fs.Length - 512 * 1024);
         fs.Seek(inicio, SeekOrigin.Begin);
@@ -1487,66 +1510,126 @@ class Launcher : Form {
       }
     } catch { }
     txt = Regex.Replace(txt, "\x1b\\[[0-9;]*m", "");
+    cabeca = Regex.Replace(cabeca, "\x1b\\[[0-9;]*m", "");
     string baixo = txt.ToLowerInvariant();
+    string[] linhas = txt.Split('\n');
+    // causa so com evidencia: guarda a primeira linha que casa com o padrao
     var achados = new List<string>();
     Action<string, string, string> conferir = (padrao, titulo, oQueFazer) => {
-      if (Regex.IsMatch(baixo, padrao)) achados.Add(titulo + "\r\n  -> " + oQueFazer);
+      var m = Regex.Match(baixo, padrao);
+      if (!m.Success) return;
+      string evidencia = "";
+      foreach (string l in linhas) {
+        if (Regex.IsMatch(l.ToLowerInvariant(), padrao)) {
+          evidencia = l.Trim();
+          break;
+        }
+      }
+      if (evidencia.Length > 200) evidencia = evidencia.Substring(0, 200) + "...";
+      achados.Add(titulo + "\r\n  -> " + oQueFazer +
+        (evidencia != "" ? "\r\n  Evidência no log: " + evidencia : ""));
     };
-    conferir(@"device (removed|hung|lost)|dxgi_error_device|d3d12.*(error|removed)",
+    conferir(@"device (removed|hung|lost)|dxgi_error_device_(removed|hung|reset)",
       "A placa de vídeo / Direct3D12 caiu (device removed/hung).",
       "Feche o jogo, prepare os shaders de novo (aba Atualizações) e tente " +
       "o preset Equilibrado. Se repetir, o driver pode ter travado: reinicie o PC.");
-    conferir(@"out of memory|outofmemory|bad_alloc|vram|commit.*(limit|exceeded)",
+    conferir(@"out of memory|outofmemory|bad_alloc|allocation failed|failed to allocate|memory allocation (failed|failure)",
       "Faltou memória (RAM ou VRAM).",
       "Feche programas pesados, baixe a densidade (preset Desempenho 60) " +
       "e a distância de desenho.");
-    conferir(@"shader.*(compil|error|fail)|pipeline.*(fail|error)",
+    conferir(@"shader compilation failed|failed to compile|pipeline creation failed|failed to create (a )?(graphics |compute )?pipeline|pso creation failed",
       "Erro compilando shaders/pipelines.",
       "Use Preparar shaders na aba Atualizações e espere terminar antes de jogar.");
-    conferir(@"0xe06d7363|unhandled exception|exception.*not handled|crash|fatal",
+    conferir(@"0xe06d7363|0xc0000005|unhandled exception|access violation|fatal error|thread panicked|panic:",
       "O jogo fechou com uma exceção não tratada (crash).",
       "Tente abrir de novo; se repetir no mesmo lugar, troque de port ou " +
       "volte o preset para Equilibrado. Atualizar o port também pode corrigir.");
-    conferir(@"file not found|no such file|cannot find|missing.*\.(dll|rpf|exe)",
+    conferir(@"file not found|no such file|cannot find the file|missing [^\n]*\.(dll|rpf|exe)",
       "Faltou um arquivo do jogo ou do port.",
       "Confira a aba Pastas (Verificar tudo) e se a pasta do jogo está certa.");
     conferir(@"access (is )?denied|permission denied|0x80070005",
       "O Windows negou acesso a um arquivo.",
       "Feche o jogo e o launcher do port, e veja se o antivírus não " +
       "quarentenou algum arquivo do port.");
-    conferir(@"truekeys|native_keys",
-      "O mod de teclado/mouse (truekeys) apareceu no log.",
-      "Ele quebra o controle no Clancy; mantenha native_keys desligado.");
-    conferir(@"dlss|ngx|frame generation.*(fail|error)",
+    conferir(@"(dlss|ngx|frame generation)[^\n]{0,60}(fail|error|unsupported|not supported)",
       "Problema com DLSS/geração de quadros.",
       "Na sua AMD, use FSR + FG FSR (preset Equilibrado já faz isso).");
-    bool fechouNormal = baixo.Contains("title: ending (suspended)") ||
-      baixo.Contains("play finished");
-    if (automatico && achados.Count == 0) return;
-    if (automatico && fechouNormal &&
-        !Regex.IsMatch(baixo, @"0xe06d7363|device (removed|hung|lost)|fatal|crash"))
-      return;
+    // fechamento normal: janela fechada / suspensao / relatorio de saida
+    bool fechouNormal =
+      baixo.Contains("title: suspending (window closed)") ||
+      baixo.Contains("title: ending (suspended)") ||
+      baixo.Contains("play finished") ||
+      baixo.Contains("clean shutdown") ||
+      baixo.Contains("exiting normally") ||
+      (baixo.Contains("exitreport") && achados.Count == 0);
+    // avisos honestos: nao sao causa do fechamento
+    var avisos = new List<string>();
+    var mc = Regex.Match(baixo,
+      @"commit watch: session peak (\d+)% of windows' commit limit \(([\d.]+) of ([\d.]+) gb\)");
+    int commitPico = 0;
+    if (mc.Success) int.TryParse(mc.Groups[1].Value, out commitPico);
+    if (commitPico >= 90)
+      avisos.Add("A memória do Windows chegou a " + commitPico + "% do limite " +
+        "(" + mc.Groups[2].Value.Replace(".", ",") + " de " +
+        mc.Groups[3].Value.Replace(".", ",") + " GB) durante a sessão. " +
+        "Isso não fechou o jogo, mas perto do limite pode dar travadas: " +
+        "feche programas pesados antes de jogar.");
+    if (baixo.Contains("truekeys") || baixo.Contains("native_keys"))
+      avisos.Add("O mod de teclado/mouse (truekeys) apareceu no log. " +
+        "Ele quebra o controle no Clancy; mantenha native_keys desligado.");
+    causas = achados.Count;
     var sb = new StringBuilder();
     sb.AppendLine("Port: " + nome);
     sb.AppendLine("Log: " + logArquivo);
     sb.AppendLine("Última escrita: " + maisNovo.ToString("dd/MM/yyyy HH:mm"));
     sb.AppendLine();
-    if (achados.Count == 0) {
-      sb.AppendLine("Não achei um erro conhecido no fim do log.");
-      sb.AppendLine(fechouNormal
-        ? "Parece que o jogo fechou normalmente."
-        : "Se ele fechou sozinho, tente abrir de novo e me mande o log.");
+    if (fechouNormal && achados.Count == 0) {
+      sb.AppendLine("Fechou normalmente, sem erro.");
+      // resumo util da sessao, so com o que o log realmente diz
+      var t0 = Regex.Match(cabeca, @"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})");
+      var t1 = Regex.Matches(txt, @"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})");
+      DateTime ini, fim;
+      if (t0.Success && t1.Count > 0 &&
+          DateTime.TryParse(t0.Groups[1].Value, out ini) &&
+          DateTime.TryParse(t1[t1.Count - 1].Groups[1].Value, out fim) &&
+          fim > ini) {
+        int min = (int)Math.Round((fim - ini).TotalMinutes);
+        sb.AppendLine("• Sessão de ~" + min + " min.");
+      }
+      var fg = Regex.Matches(baixo, @"frame generation shown: ([\d.]+) pictures/s");
+      if (fg.Count > 0)
+        sb.AppendLine("• Quadros exibidos no fim: ~" +
+          fg[fg.Count - 1].Groups[1].Value.Replace(".", ",") +
+          "/s (com geração de quadros).");
+      var mv = Regex.Match(baixo, @"in use \d+ mb \(peak (\d+) mb");
+      if (mv.Success) {
+        int picoMb;
+        if (int.TryParse(mv.Groups[1].Value, out picoMb))
+          sb.AppendLine("• Pico de VRAM: ~" +
+            (picoMb / 1024.0).ToString("0.0").Replace(".", ",") + " GB.");
+      }
+    } else if (achados.Count == 0) {
+      sb.AppendLine("Não achei a causa no log: nenhuma linha de erro conhecida " +
+        "no fim dele, e também não há registro de fechamento normal.");
+      sb.AppendLine("Se ele fechou sozinho, tente abrir de novo e me mande o log.");
     } else {
-      sb.AppendLine("O que deu errado:");
+      if (fechouNormal)
+        sb.AppendLine("O fechamento foi registrado, mas o log também tem erro:");
+      else
+        sb.AppendLine("O que deu errado (com evidência no log):");
       foreach (string a in achados) sb.AppendLine("• " + a);
+    }
+    if (avisos.Count > 0) {
+      sb.AppendLine();
+      sb.AppendLine("Avisos (não foram a causa do fechamento):");
+      foreach (string a in avisos) sb.AppendLine("• " + a);
     }
     sb.AppendLine();
     sb.AppendLine("Últimas linhas do log:");
-    string[] linhas = txt.Split('\n');
     int comeco = Math.Max(0, linhas.Length - 25);
     for (int i = comeco; i < linhas.Length; i++)
       if (linhas[i].Trim() != "") sb.AppendLine(linhas[i].Trim());
-    new JanelaInfo("Tradutor de erro - " + nome, sb.ToString(), null).Show(this);
+    return sb.ToString();
   }
   // presets de graficos: Qualidade / Equilibrado / Desempenho 60
   void AplicarPreset(string preset) {
@@ -1880,7 +1963,7 @@ class Launcher : Form {
     p.Controls.Add(comparar);
     var traduzir = new BotaoPilula();
     traduzir.Name = "traduzirErro";
-    traduzir.Text = "Traduzir último erro";
+    traduzir.Text = "Traduzir última sessão";
     traduzir.CorFundo = Color.FromArgb(36, 37, 44);
     traduzir.Size = new Size(260, 42);
     traduzir.Location = new Point(556, 662);
@@ -3885,8 +3968,34 @@ class Launcher : Form {
     try { SetProcessDPIAware(); } catch { }
     Application.EnableVisualStyles();
     Application.SetCompatibleTextRenderingDefault(false);
-    foreach (string a in Environment.GetCommandLineArgs())
+    foreach (string a in Environment.GetCommandLineArgs()) {
       if (a == "--checar-versoes") { ChecadorVersoes.Rodar(); return; }
+      if (a.StartsWith("--traduzir-texto=")) {
+        // sem janela: grava tradutor-ultima.txt ao lado do exe (teste)
+        try {
+          Config.Carregar();
+          int causas;
+          string texto = MontarTraducao(
+            a.Substring(17).Replace("_", " "), out causas);
+          File.WriteAllText(Path.Combine(
+            AppDomain.CurrentDomain.BaseDirectory, "tradutor-ultima.txt"),
+            texto ?? "Nenhum log encontrado.");
+        } catch (Exception ex) {
+          try {
+            File.WriteAllText(Path.Combine(
+              AppDomain.CurrentDomain.BaseDirectory, "erro-teste.txt"),
+              ex.ToString());
+          } catch { }
+        }
+        return;
+      }
+    }
+    // limpa o exe antigo renomeado numa instalacao com o launcher aberto
+    try {
+      string antigo = Path.Combine(AppDomain.CurrentDomain.BaseDirectory,
+        "GTA6-Ports-antigo.exe");
+      if (File.Exists(antigo)) File.Delete(antigo);
+    } catch { }
     Application.Run(new Launcher());
   }
 }
