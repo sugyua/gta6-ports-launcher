@@ -38,7 +38,7 @@ static class Config {
       foreach (Match mf in Regex.Matches(txt, "\"upd:([^\"]+)\"\\s*:\\s*\"([^\"]+)\""))
         AtualizadoSalvo[mf.Groups[1].Value] = mf.Groups[2].Value;
       foreach (Match mf in Regex.Matches(txt,
-          "\"((?:hist|tempo|pw|notif):[^\"]+|ordem|driver|tempoLogs|avisos)\"\\s*:\\s*\"([^\"]*)\""))
+          "\"((?:hist|tempo|pw|notif|saveperguntado):[^\"]+|ordem|driver|tempoLogs|avisos)\"\\s*:\\s*\"([^\"]*)\""))
         Extra[mf.Groups[1].Value] = mf.Groups[2].Value;
       var mj = Regex.Match(txt, "\"janela\"\\s*:\\s*\"([^\"]+)\"");
       if (mj.Success) Janela = mj.Groups[1].Value;
@@ -868,6 +868,10 @@ class Launcher : Form {
   string portJogando;
   DateTime inicioJogo = DateTime.MinValue;
   Dictionary<string, DateTime> saveBaseline = new Dictionary<string, DateTime>();
+  // travas anti-empilhamento (bug 23/12: o timer de 5s reentrava no
+  // AoFecharJogo durante o MessageBox modal e abria um dialogo a cada tick)
+  bool fechamentoJogoEmAndamento;
+  bool dialogoSaveAberto;
   List<string> filaShaders = new List<string>();
   bool filaCancelada;
   Action<string> aoTerminarShaders;
@@ -1650,49 +1654,95 @@ class Launcher : Form {
     saveBaseline.Clear();
     foreach (var kv in PastasSave()) saveBaseline[kv.Key] = SaveMaisNovoEm(kv.Value);
   }
-  // save automatico ao fechar o jogo, com conflito perguntado
+  // save automatico ao fechar o jogo, com conflito perguntado.
+  // No maximo UM dialogo por vez e uma vez por carimbo de save: o carimbo
+  // ja perguntado fica salvo na config (saveperguntado:<port>) antes de
+  // abrir o dialogo, entao disparo repetido do timer/watcher e ignorado.
   void SaveAutomatico() {
+    if (dialogoSaveAberto) return;
     try {
       var mudaram = new List<string>();
+      var carimbos = new Dictionary<string, DateTime>();
       foreach (var kv in PastasSave()) {
         if (kv.Key == "save-mestre") continue;
         DateTime antes;
         if (!saveBaseline.TryGetValue(kv.Key, out antes)) antes = DateTime.MinValue;
         DateTime agora = SaveMaisNovoEm(kv.Value);
-        if (agora > antes.AddSeconds(20)) mudaram.Add(kv.Key);
+        if (agora <= antes.AddSeconds(20)) continue;
+        if (Config.ExtraDe("saveperguntado:" + kv.Key, "") ==
+            agora.Ticks.ToString()) continue; // ja perguntado este carimbo
+        mudaram.Add(kv.Key);
+        carimbos[kv.Key] = agora;
       }
       if (mudaram.Count == 0) return;
-      if (mudaram.Count == 1) {
-        string fonte = mudaram[0];
-        var resposta = MessageBox.Show(
-          "O save do " + fonte + " mudou nessa sessão.\r\n\r\n" +
-          "Sincronizar para os outros ports e o save-mestre agora?\r\n" +
-          "(backup do save é feito antes de trocar; save mais novo de " +
-          "outro port nunca é sobrescrito)",
-          "Save automático", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
-        if (resposta == DialogResult.Yes)
-          new Thread(() => SincronizarSaveDe(fonte)).Start();
-        else Log("Save automatico: sincronizacao recusada por voce.");
-      } else {
-        var sb = new StringBuilder();
-        sb.AppendLine("Mais de um save mudou, então não vou decidir sozinho:");
-        foreach (string nome in mudaram)
-          sb.AppendLine("• " + nome + ": " +
-            SaveMaisNovoEm(PastasSave()[nome]).ToString("dd/MM HH:mm:ss"));
-        sb.AppendLine();
-        sb.AppendLine("Use a aba Save para sincronizar o mais novo, ou me peça.");
-        MessageBox.Show(sb.ToString(), "Save automático - conflito",
-          MessageBoxButtons.OK, MessageBoxIcon.Warning);
-        Log("Save automatico: conflito entre " + string.Join(", ", mudaram.ToArray()) +
-          "; nada sobrescrito.");
+      // marca como perguntado e atualiza a baseline ANTES do dialogo:
+      // mesmo se algo disparar de novo, nao pergunta outra vez.
+      foreach (string nome in mudaram) {
+        Config.Extra["saveperguntado:" + nome] = carimbos[nome].Ticks.ToString();
+        saveBaseline[nome] = carimbos[nome];
       }
+      try { Config.Salvar(); } catch { }
+      dialogoSaveAberto = true;
+      try {
+        if (mudaram.Count == 1) {
+          string fonte = mudaram[0];
+          var resposta = MessageBox.Show(
+            "O save do " + fonte + " mudou nessa sessão.\r\n\r\n" +
+            "Sincronizar para os outros ports e o save-mestre agora?\r\n" +
+            "(backup do save é feito antes de trocar; save mais novo de " +
+            "outro port nunca é sobrescrito)",
+            "Save automático", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+          if (resposta == DialogResult.Yes)
+            new Thread(() => SincronizarSaveDe(fonte)).Start();
+          else Log("Save automatico: sincronizacao recusada por voce.");
+        } else {
+          var sb = new StringBuilder();
+          sb.AppendLine("Mais de um save mudou, então não vou decidir sozinho:");
+          foreach (string nome in mudaram)
+            sb.AppendLine("• " + nome + ": " +
+              carimbos[nome].ToString("dd/MM HH:mm:ss"));
+          sb.AppendLine();
+          sb.AppendLine("Use a aba Save para sincronizar o mais novo, ou me peça.");
+          MessageBox.Show(sb.ToString(), "Save automático - conflito",
+            MessageBoxButtons.OK, MessageBoxIcon.Warning);
+          Log("Save automatico: conflito entre " + string.Join(", ", mudaram.ToArray()) +
+            "; nada sobrescrito.");
+        }
+      } finally { dialogoSaveAberto = false; }
     } catch (Exception ex) { Log("Save automatico: ERRO - " + ex.Message); }
+  }
+  // Ao abrir o launcher: se um save esta mais novo que o save-mestre e
+  // ainda nao foi perguntado (ex.: launcher fechou com a pergunta aberta),
+  // pergunta uma unica vez. Carimbo ja perguntado nao repete.
+  void VerificarSavePendente() {
+    try {
+      if (Util.JogoAberto() || dialogoSaveAberto) return;
+      DateTime mestre = SaveMaisNovoEm(PastasSave()["save-mestre"]);
+      bool pendente = false;
+      foreach (var kv in PastasSave()) {
+        if (kv.Key == "save-mestre") continue;
+        DateTime agora = SaveMaisNovoEm(kv.Value);
+        if (agora > mestre.AddSeconds(20) &&
+            Config.ExtraDe("saveperguntado:" + kv.Key, "") !=
+              agora.Ticks.ToString()) {
+          saveBaseline[kv.Key] = DateTime.MinValue;
+          pendente = true;
+        }
+      }
+      if (pendente) SaveAutomatico();
+    } catch { }
   }
   void AoAbrirJogo() {
     FotografarSaves();
     if (inicioJogo == DateTime.MinValue) inicioJogo = DateTime.Now;
   }
   void AoFecharJogo() {
+    if (fechamentoJogoEmAndamento) return;
+    fechamentoJogoEmAndamento = true;
+    try { AoFecharJogoInterno(); }
+    finally { fechamentoJogoEmAndamento = false; }
+  }
+  void AoFecharJogoInterno() {
     MostrarFps();
     RegistrarHistorico();
     AtualizarCardsInfo();
@@ -3778,6 +3828,7 @@ class Launcher : Form {
     AtualizarCardsInfo();
     FotografarSaves();
     Shown += (s2, e2) => {
+      VerificarSavePendente();
       new Thread(VerificarAtualizacoes).Start();
       new Thread(BuscarPortWatch).Start();
       new Thread(ConferirDriver).Start();
@@ -3789,9 +3840,12 @@ class Launcher : Form {
     relogio.Interval = 5000;
     relogio.Tick += (s, e) => {
       bool aberto = Util.JogoAberto();
-      if (!jogoEstavaAberto && aberto) AoAbrirJogo();
-      if (jogoEstavaAberto && !aberto) AoFecharJogo();
+      bool estava = jogoEstavaAberto;
+      // atualiza o estado ANTES de tratar: durante um dialogo modal o
+      // timer continua disparando e nao pode reentrar no fechamento
       jogoEstavaAberto = aberto;
+      if (!estava && aberto) AoAbrirJogo();
+      if (estava && !aberto) AoFecharJogo();
     };
     relogio.Start();
     if (prepararTeste != null && Array.IndexOf(Nomes, prepararTeste) >= 0) {
