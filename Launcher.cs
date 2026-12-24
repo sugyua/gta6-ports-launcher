@@ -1,5 +1,6 @@
 // GTA 6 - Ports: launcher proprio do Marcio (v3 - visual novo)
-// Abre os 6 ports, mexe nas configuracoes de grafico, verifica/baixa
+// Abre os 10 ports (top do PortWatch que rodam em Windows/AMD; mais
+// o ReVive de reserva), mexe nas configuracoes de grafico, verifica/baixa
 // atualizacoes das fontes oficiais, sincroniza o save e mostra FPS.
 using System;
 using System.Collections.Generic;
@@ -22,9 +23,15 @@ static class Config {
     { "Clancy", @"D:\Games\GTA6\clancy" },
     { "Bogdy", @"D:\Games\GTA6\Bogd" },
     { "VODKA-RDNA", @"D:\Games\GTA6\vodka" },
-    { "larp-amd", @"D:\Games\GTA6\larp-amd" },
     { "VODKA (OG)", @"D:\Games\GTA6\vodka-og" },
-    { "larp-more-better", @"D:\Games\GTA6\larp-more-better" }
+    { "larp-more-better", @"D:\Games\GTA6\larp-more-better" },
+    { "DarlingLucia", @"D:\Games\GTA6\darling-lucia" },
+    { "Kelvaroq", @"D:\Games\GTA6\kelvaroq" },
+    { "LarpCity", @"D:\Games\GTA6\larpcity" },
+    { "Kestrel-Next", @"D:\Games\GTA6\kestrel-next" },
+    { "Darner", @"D:\Games\GTA6\darner" },
+    // reserva: so entra no lugar de um port que o Marcio mandar apagar
+    { "ReVive", @"D:\Games\GTA6\revive" }
   };
   public static string Arquivo {
     get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "launcher-config.json"); }
@@ -38,7 +45,7 @@ static class Config {
       foreach (Match mf in Regex.Matches(txt, "\"upd:([^\"]+)\"\\s*:\\s*\"([^\"]+)\""))
         AtualizadoSalvo[mf.Groups[1].Value] = mf.Groups[2].Value;
       foreach (Match mf in Regex.Matches(txt,
-          "\"((?:hist|fpsver|tempo|pw|notif|saveperguntado):[^\"]+|ordem|driver|tempoLogs|avisos|ultimaAbertura)\"\\s*:\\s*\"([^\"]*)\""))
+          "\"((?:hist|fpsver|tempo|pw|notif|saveperguntado|release|mortoRecusado):[^\"]+|ordem|driver|tempoLogs|avisos|ultimaAbertura|ocultos)\"\\s*:\\s*\"([^\"]*)\""))
         Extra[mf.Groups[1].Value] = mf.Groups[2].Value;
       var mj = Regex.Match(txt, "\"janela\"\\s*:\\s*\"([^\"]+)\"");
       if (mj.Success) Janela = mj.Groups[1].Value;
@@ -55,7 +62,10 @@ static class Config {
   // hist:<port> sessoes de FPS, fpsver:<port> media mais recente
   // de cada versao testada, tempo:<port> minutos jogados,
   // pw:<port> ranking PortWatch, ordem dos cards, driver da GPU,
-  // notif:<port> ultima versao avisada, avisos ligado/desligado
+  // notif:<port> ultima versao avisada, avisos ligado/desligado,
+  // release:<port> data da ultima release na fonte oficial,
+  // mortoRecusado:<port> data em que ele disse Nao p/ apagar o port,
+  // ocultos: ports fora do launcher (apagados/reserva ainda nao usada)
   public static Dictionary<string, string> Extra = new Dictionary<string, string>();
   public static string ExtraDe(string chave, string padrao) {
     string v; return Extra.TryGetValue(chave, out v) ? v : padrao;
@@ -91,15 +101,22 @@ static class Caminhos {
   public static string ClancyDir { get { return Config.Pastas["Clancy"]; } }
   public static string BogdyDir { get { return Config.Pastas["Bogdy"]; } }
   public static string VodkaDir { get { return Config.Pastas["VODKA-RDNA"]; } }
-  public static string LarpDir { get { return Config.Pastas["larp-amd"]; } }
   public static string VodkaOgDir { get { return Config.Pastas["VODKA (OG)"]; } }
   public static string LmbDir { get { return Config.Pastas["larp-more-better"]; } }
+  public static string DarlingDir { get { return Config.Pastas["DarlingLucia"]; } }
+  public static string KelvaroqDir { get { return Config.Pastas["Kelvaroq"]; } }
+  public static string LarpCityDir { get { return Config.Pastas["LarpCity"]; } }
+  public static string KestrelDir { get { return Config.Pastas["Kestrel-Next"]; } }
+  public static string DarnerDir { get { return Config.Pastas["Darner"]; } }
+  public static string ReviveDir { get { return Config.Pastas["ReVive"]; } }
   public static string ClancyIni { get { return ClancyDir + @"\launcher.ini"; } }
   public static string ClancySettings { get { return ClancyDir + @"\data\7952987A\settings.ini"; } }
   public static string VodkaJson { get { return AppData + @"\app.vglalala.vodka-rdna\launcher-config.json"; } }
   public static string VodkaSettings { get { return JogoDir + @"\data\7952987A\settings.ini"; } }
   public static string BogdySettings { get { return LocalAppData + @"\VIctoryBogdy\data\7952987A\settings.ini"; } }
-  public static string LarpOptions { get { return LarpDir + @"\options.ini"; } }
+  public static string KelvaroqJson { get { return AppData + @"\Kelvaroq\graphics.json"; } }
+  public static string LarpCityOptions { get { return LarpCityDir + @"\options.ini"; } }
+  public static string KestrelSettings { get { return KestrelDir + @"\data\7952987A\settings.ini"; } }
   public static string VodkaOgJson { get { return AppData + @"\app.skuza.vodka\launcher-config.json"; } }
   public static string VodkaOgSettings { get { return VodkaOgDir + @"\data\7952987A\settings.ini"; } }
   public static string LmbToml { get { return LmbDir + @"\lmb.toml"; } }
@@ -107,7 +124,10 @@ static class Caminhos {
 
 static class Util {
   public static bool JogoAberto() {
-    string[] nomes = { "game_scarlett_master", "clancy", "vodka", "victory-amd", "larp", "larp-launcher", "vodka-launcher" };
+    string[] nomes = { "game_scarlett_master", "clancy", "vodka", "victory-amd",
+      "larp", "larp-launcher", "vodka-launcher", "darner", "kelvaroq-engine",
+      "Kelvaroq", "kestrel-next", "DarlingLucia", "larpcity-launcher",
+      "revive", "revive-runtime" };
     foreach (string n in nomes) {
       try { if (Process.GetProcessesByName(n).Length > 0) return true; } catch { }
     }
@@ -181,8 +201,10 @@ static class Util {
     var pedido = (HttpWebRequest)WebRequest.Create(url);
     pedido.UserAgent = "GTA6-Ports-Launcher";
     pedido.Accept = "application/vnd.github+json";
-    pedido.Timeout = 8000;
-    pedido.ReadWriteTimeout = 8000;
+    // git.gtahub.st anda lento (10s+): timeout curto fazia a
+    // verificacao falhar em ports que estavam no ar
+    pedido.Timeout = 20000;
+    pedido.ReadWriteTimeout = 20000;
     using (var resposta = (HttpWebResponse)pedido.GetResponse())
     using (var leitor = new StreamReader(resposta.GetResponseStream()))
       return leitor.ReadToEnd();
@@ -332,6 +354,11 @@ class Campo {
   public void Salvar() {
     string v = Combo.Text.Trim();
     if (v == "" || v == Ler()) return;
+    // config que o port so cria na 1a abertura: cria vazia p/ nao quebrar
+    if (!File.Exists(Arquivo)) {
+      Directory.CreateDirectory(Path.GetDirectoryName(Arquivo));
+      File.WriteAllText(Arquivo, Json ? "{}" : "", new UTF8Encoding(false));
+    }
     if (Json) Util.EscreverJson(Arquivo, Chave, v, JsonBool);
     else if (Toml) Util.EscreverIni(Arquivo, Chave, "\"" + v + "\"");
     else Util.EscreverIni(Arquivo, Chave, v);
@@ -556,10 +583,10 @@ class CardPort : Control {
       yTopo + 46 * fs, larguraCab, 16 * fs, fs, false);
     // bloco de baixo ancorado no botao: status, atualizado, barra, FPS
     int yBotao = BotaoJogar != null ? BotaoJogar.Top : Height - (int)(58 * fs);
-    int yAtualizado = yBotao - (int)(24 * fs);
-    int yStatus = yAtualizado - (int)(22 * fs);
-    int yBarra = yStatus - (int)(16 * fs);
-    int yFps = yBarra - (int)(64 * fs);
+    int yAtualizado = yBotao - (int)(20 * fs);
+    int yStatus = yAtualizado - (int)(18 * fs);
+    int yBarra = yStatus - (int)(12 * fs);
+    int yFps = yBarra - (int)(46 * fs);
     int yDivisor = yTopo + (int)(70 * fs);
     if (yDivisor < yFps - 8 * fs) {
       using (var caneta = new Pen(Color.FromArgb(46, 47, 54), 1))
@@ -571,18 +598,18 @@ class CardPort : Control {
       string valor = FpsValor.ToString("0.0",
         System.Globalization.CultureInfo.InvariantCulture).Replace(".", ",");
       Texto(g, valor + " FPS", 23, true, corFps, margem, yFps,
-        larguraTexto * 0.52f, 56 * fs, fs, false);
+        larguraTexto * 0.52f, 42 * fs, fs, false);
       float xDir = margem + larguraTexto * 0.52f;
       float larguraDir = larguraTexto * 0.48f;
-      Texto(g, FpsRotulo, 10, true, corFps, xDir, yFps + 2 * fs,
-        larguraDir, 20 * fs, fs, true);
+      Texto(g, FpsRotulo, 10, true, corFps, xDir, yFps,
+        larguraDir, 16 * fs, fs, true);
       if (FpsAmarelo)
         Texto(g, "⚠ medir versão nova", 8.5f, false,
-          Color.FromArgb(255, 214, 0), xDir, yFps + 22 * fs,
-          larguraDir, 18 * fs, fs, true);
+          Color.FromArgb(255, 214, 0), xDir, yFps + 15 * fs,
+          larguraDir, 15 * fs, fs, true);
       if (!string.IsNullOrEmpty(FpsAnteriorTexto))
         Texto(g, FpsAnteriorTexto, 8.5f, false, Tema.Suave, xDir,
-          yFps + (FpsAmarelo ? 40 : 23) * fs, larguraDir, 18 * fs, fs, true);
+          yFps + (FpsAmarelo ? 29 : 17) * fs, larguraDir, 15 * fs, fs, true);
       // barra da meta: 30 de base (= 60 exibidos com FG 2x)
       int barraH = Math.Max(5, (int)(6 * fs));
       var rBarra = new Rectangle(margem, yBarra, larguraTexto, barraH);
@@ -917,8 +944,29 @@ class JanelaProgresso : Form {
 }
 
 class Launcher : Form {
-  static readonly string[] Nomes = { "Clancy", "Bogdy", "VODKA-RDNA", "larp-amd", "VODKA (OG)", "larp-more-better" };
-  CardPort[] cards = new CardPort[6];
+  // 10 ativos + ReVive de reserva (oculto ate entrar no lugar de um
+  // port apagado pela regra dos 3 dias fora do PortWatch)
+  static readonly string[] Nomes = { "Clancy", "Bogdy", "VODKA-RDNA",
+    "VODKA (OG)", "larp-more-better", "DarlingLucia", "Kelvaroq",
+    "LarpCity", "Kestrel-Next", "Darner", "ReVive" };
+  CardPort[] cards = new CardPort[Nomes.Length];
+  List<string> Ocultos() {
+    string salvo;
+    if (!Config.Extra.TryGetValue("ocultos", out salvo))
+      return new List<string> { "ReVive" }; // reserva ainda nao usada
+    var lista = new List<string>();
+    foreach (string n in salvo.Split(','))
+      if (n.Trim() != "") lista.Add(n.Trim());
+    return lista;
+  }
+  List<string> Ativos() {
+    var ocultos = Ocultos();
+    var lista = new List<string>();
+    foreach (string n in Nomes) if (!ocultos.Contains(n)) lista.Add(n);
+    return lista;
+  }
+  bool portWatchPronto, updatesProntos, mortosVerificados;
+  string testarMorto; // --testar-morto=<port>: forca o aviso (teste)
   Panel barraLateral, faixaTopo;
   Label logoVi, rotuloGta;
   Panel[] paginas = new Panel[6];
@@ -935,7 +983,7 @@ class Launcher : Form {
   Process processoShaders;
   bool shadersCancelado;
   // ordem dos cards (indices em Nomes), arrastando; salva na config
-  List<int> ordemCards = new List<int> { 0, 1, 2, 3, 4, 5 };
+  List<int> ordemCards = new List<int> { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
   Dictionary<string, BotaoPilula> botaoNotas = new Dictionary<string, BotaoPilula>();
   Dictionary<string, BotaoPilula> botaoShader = new Dictionary<string, BotaoPilula>();
   Label rotuloDisco;
@@ -976,13 +1024,40 @@ class Launcher : Form {
     } catch { }
     return "?";
   }
-  string VersaoLarp() {
+  string VersaoArquivo(string arquivo, string padrao) {
     try {
-      string t = File.ReadAllText(Caminhos.LarpDir + @"\BUILD.txt");
-      var m = Regex.Match(t, @"tag amd-([\d]+(?:\.[\d]+)*(?:-[\w.]+)?)");
-      if (m.Success) return m.Groups[1].Value;
+      var m = Regex.Match(File.ReadAllText(arquivo), padrao);
+      if (m.Success) return m.Groups[1].Value.Trim();
     } catch { }
     return "?";
+  }
+  string VersaoDarling() {
+    try {
+      string v = FileVersionInfo.GetVersionInfo(
+        Caminhos.DarlingDir + @"\DarlingLucia Launcher.exe").FileVersion;
+      if (!string.IsNullOrEmpty(v)) return v.Trim();
+    } catch { }
+    return "?";
+  }
+  string VersaoKelvaroq() {
+    return VersaoArquivo(Caminhos.KelvaroqDir + @"\RELEASE_NOTES.md",
+      @"Kelvaroq\s+([\w.-]+)");
+  }
+  string VersaoLarpCity() {
+    // BUILD.txt: "v1.4-amd-rc.3"; tag da release: "v1.4-rc.3" (mesma)
+    return VersaoArquivo(Caminhos.LarpCityDir + @"\BUILD.txt",
+      @"LarpCity\s+v([\w.-]+)").Replace("amd-", "");
+  }
+  // Kestrel/Darner/ReVive nao trazem arquivo de versao legivel: o
+  // launcher grava VERSION.txt na pasta ao instalar/atualizar
+  string VersaoKestrel() {
+    return VersaoArquivo(Caminhos.KestrelDir + @"\VERSION.txt", @"(.+)");
+  }
+  string VersaoDarner() {
+    return VersaoArquivo(Caminhos.DarnerDir + @"\VERSION.txt", @"(.+)");
+  }
+  string VersaoRevive() {
+    return VersaoArquivo(Caminhos.ReviveDir + @"\VERSION.txt", @"(.+)");
   }
   string VersaoVodkaOg() {
     try {
@@ -1011,7 +1086,15 @@ class Launcher : Form {
     }
     return versaoArquivo;
   }
-  string[] Versoes() { return new[] { VersaoClancy(), VersaoBogdy(), VersaoVodka(), VersaoLarp(), VersaoVodkaOg(), VersaoLmb() }; }
+  string[] Versoes() {
+    return new[] { VersaoClancy(), VersaoBogdy(), VersaoVodka(),
+      VersaoVodkaOg(), VersaoLmb(), VersaoDarling(), VersaoKelvaroq(),
+      VersaoLarpCity(), VersaoKestrel(), VersaoDarner(), VersaoRevive() };
+  }
+  string VersaoDe(string nome) {
+    int i = Array.IndexOf(Nomes, nome);
+    return i >= 0 ? Versoes()[i] : "?";
+  }
 
   void AbrirPort(string nome, string exe, string dir, string args) {
     portJogando = nome;
@@ -1144,15 +1227,28 @@ class Launcher : Form {
   string ExePort(string nome) {
     if (nome == "Clancy") return Caminhos.ClancyDir + @"\Clancy Launcher.exe";
     if (nome == "Bogdy") return Caminhos.BogdyDir + @"\victory-amd.exe";
-    if (nome == "larp-amd") return Caminhos.LarpDir + @"\bin\larp.exe";
     if (nome == "larp-more-better") return Caminhos.LmbDir + @"\larp-launcher.exe";
     if (nome == "VODKA (OG)") return Caminhos.VodkaOgDir + @"\vodka.exe";
+    if (nome == "DarlingLucia") return Caminhos.DarlingDir + @"\DarlingLucia Launcher.exe";
+    if (nome == "Kelvaroq") return Caminhos.KelvaroqDir + @"\Kelvaroq.exe";
+    if (nome == "LarpCity") return Caminhos.LarpCityDir + @"\bin\larp.exe";
+    if (nome == "Kestrel-Next") return Caminhos.KestrelDir + @"\bin\kestrel-next.exe";
+    if (nome == "Darner") return Caminhos.JogoDir + @"\darner.exe";
+    if (nome == "ReVive") {
+      string runtime = Caminhos.ReviveDir + @"\revive-runtime.exe";
+      return File.Exists(runtime) ? runtime : Caminhos.ReviveDir + @"\revive.exe";
+    }
     return Caminhos.VodkaDir + @"\vodka.exe";
   }
   string CacheShaders(string nome) {
     if (nome == "Clancy") return Caminhos.ClancyDir + @"\cache";
     if (nome == "Bogdy") return Caminhos.LocalAppData + @"\VIctoryBogdy\bogdy-cache";
-    if (nome == "larp-amd") return Caminhos.LarpDir + @"\cache";
+    if (nome == "DarlingLucia") return Caminhos.LocalAppData + @"\DarlingLucia\Cache";
+    if (nome == "Kelvaroq") return Caminhos.KelvaroqDir + @"\cache";
+    if (nome == "LarpCity") return Caminhos.LarpCityDir + @"\cache";
+    if (nome == "Kestrel-Next") return Caminhos.KestrelDir + @"\cache";
+    if (nome == "Darner") return Caminhos.LocalAppData + @"\darner\cache-next";
+    if (nome == "ReVive") return Caminhos.ReviveDir + @"\cache";
     if (nome == "larp-more-better")
       return Caminhos.LocalAppData + @"\larp-more-better\cache-v080-a";
     if (nome == "VODKA (OG)")
@@ -1165,34 +1261,17 @@ class Launcher : Form {
   int StatusShaders(string nome, out string texto) {
     string faltando;
     if (!PastaOk(nome, out faltando)) { texto = "não instalado"; return -1; }
-    if (nome == "larp-amd") {
-      // o log da preparacao diz se terminou ou parou no meio
-      string logPrep = Caminhos.LarpDir + @"\logs\prepare-shaders.log";
-      try {
-        if (File.Exists(logPrep)) {
-          string txt = File.ReadAllText(logPrep);
-          var matches = Regex.Matches(txt, @"PROGRESS\s+(\d+)\s*/\s*(\d+)");
-          if (matches.Count > 0) {
-            var ultimo = matches[matches.Count - 1];
-            int feito = int.Parse(ultimo.Groups[1].Value);
-            int total = int.Parse(ultimo.Groups[2].Value);
-            if (feito < total) {
-              texto = "⚠ falta compilar shaders (" +
-                (100L * feito / Math.Max(1, total)) + "% feito)";
-              return 0;
-            }
-          }
-        }
-      } catch { }
-    }
     int arquivos;
     DateTime cacheNovo = Util.MaisNovoEm(CacheShaders(nome), out arquivos);
     DateTime exeNovo = File.Exists(ExePort(nome))
       ? File.GetLastWriteTime(ExePort(nome)) : DateTime.MinValue;
-    bool pronto = arquivos >= 5 && (cacheNovo >= exeNovo.AddDays(-1) ||
-      nome == "Clancy" || nome == "larp-more-better");
+    // sem mecanismo oficial de preparar antes: compila na 1a abertura
+    bool semPreparo = nome == "Clancy" || nome == "larp-more-better" ||
+      nome == "DarlingLucia" || nome == "Kelvaroq" || nome == "LarpCity" ||
+      nome == "Kestrel-Next" || nome == "Darner" || nome == "ReVive";
+    bool pronto = arquivos >= 5 && (cacheNovo >= exeNovo.AddDays(-1) || semPreparo);
     if (pronto) { texto = "✓ shaders prontos"; return 1; }
-    if (nome == "Clancy" || nome == "larp-more-better") {
+    if (semPreparo) {
       texto = "shaders: compila na 1ª abertura";
       return -1;
     }
@@ -1216,8 +1295,36 @@ class Launcher : Form {
       Caminhos.AppData + @"\app.vglalala.vodka-rdna\logs\launcher.log" };
     if (nome == "VODKA (OG)") return new[] {
       Caminhos.AppData + @"\app.skuza.vodka\logs\launcher.log" };
-    if (nome == "larp-amd") return new[] {
-      Caminhos.LarpDir + @"\logs\play.log.err", Caminhos.LarpDir + @"\logs\play.log" };
+    if (nome == "DarlingLucia") return new[] {
+      Caminhos.DarlingDir + @"\logs\play.log.err",
+      Caminhos.DarlingDir + @"\logs\play.log",
+      Caminhos.LocalAppData + @"\DarlingLucia\logs\play.log.err",
+      Caminhos.LocalAppData + @"\DarlingLucia\logs\play.log" };
+    if (nome == "Kelvaroq") return new[] {
+      Caminhos.AppData + @"\Kelvaroq\session.log",
+      Caminhos.KelvaroqDir + @"\logs\play.log.err",
+      Caminhos.KelvaroqDir + @"\logs\play.log" };
+    if (nome == "LarpCity") return new[] {
+      Caminhos.LarpCityDir + @"\logs\play.log.err",
+      Caminhos.LarpCityDir + @"\logs\play.log" };
+    if (nome == "Kestrel-Next") return new[] {
+      Caminhos.KestrelDir + @"\logs\play.log.err",
+      Caminhos.KestrelDir + @"\logs\play.log" };
+    if (nome == "Darner") {
+      var lista = new List<string>();
+      try {
+        var logs = Directory.GetFiles(
+          Caminhos.LocalAppData + @"\darner\logs", "darner-play-*.log");
+        Array.Sort(logs, (x, y) => File.GetLastWriteTime(y).CompareTo(File.GetLastWriteTime(x)));
+        lista.AddRange(logs);
+      } catch { }
+      lista.Add(Caminhos.LocalAppData + @"\darner\logs\play.log.err");
+      lista.Add(Caminhos.LocalAppData + @"\darner\logs\play.log");
+      return lista.ToArray();
+    }
+    if (nome == "ReVive") return new[] {
+      Caminhos.ReviveDir + @"\logs\play.log.err",
+      Caminhos.ReviveDir + @"\logs\play.log" };
     return new[] {
       Caminhos.LmbDir + @"\logs\play.log.err", Caminhos.LmbDir + @"\logs\play.log" };
   }
@@ -1396,7 +1503,7 @@ class Launcher : Form {
       corte.Hour, corte.Minute, 0);
     var recente = new Dictionary<int, double>();
     var conhecida = new Dictionary<int, double>();
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < Nomes.Length; i++) {
       double melhor = -1;
       foreach (string[] ses in Historico(Nomes[i])) {
         DateTime quando;
@@ -1469,7 +1576,7 @@ class Launcher : Form {
   }
   void AtualizarCardsInfo() {
     string[] versoesAtuais = Versoes();
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < Nomes.Length; i++) {
       if (cards[i] == null) continue;
       cards[i].Versao = versoesAtuais[i];
       FormatarFpsCard(i);
@@ -1481,12 +1588,19 @@ class Launcher : Form {
       string pw = Config.ExtraDe("pw:" + Nomes[i], "");
       if (pw != "") {
         string[] partes = pw.Split('|');
-        if (partes.Length >= 2 && partes[0] != "fora")
+        if (partes.Length >= 2 && partes[0] != "fora" && partes[0] != "teste")
           cards[i].Selo = "#" + partes[0] + " · " + partes[1].Replace(".", ",") +
             "% PORTWATCH";
+        else if (partes[0] == "teste")
+          cards[i].Selo = "PORTWATCH · EM TESTE (SEM NOTA COMPLETA)";
         else if (partes[0] == "fora")
           cards[i].Selo = "FORA DO RANKING PORTWATCH";
       }
+      // regra do Marcio (24/12): fora do PortWatch + mais de 3 dias sem
+      // atualizacao = candidato a sair (o aviso ao abrir pergunta antes)
+      int diasMorto = DiasSemAtualizacao(Nomes[i]);
+      if (ForaDoPortWatch(Nomes[i]) && diasMorto > 3)
+        cards[i].Selo = "⚠ FORA DO PORTWATCH · SEM UPDATE HÁ " + diasMorto + " DIAS";
       cards[i].Invalidate();
     }
     if (rotuloDisco != null)
@@ -1507,8 +1621,18 @@ class Launcher : Form {
       sb.AppendLine(partes[0] == "fora"
         ? "PortWatch: fora do ranking atual (dado de " +
           (partes.Length > 2 ? partes[2] : "?") + ")"
+        : partes[0] == "teste"
+        ? "PortWatch: em teste, ainda sem nota completa (dado de " +
+          (partes.Length > 2 ? partes[2] : "?") + ")"
         : "PortWatch: #" + partes[0] + " com " + partes[1].Replace(".", ",") +
           "% (dado de " + (partes.Length > 2 ? partes[2] : "?") + ")");
+      int diasSem = DiasSemAtualizacao(nome);
+      if (diasSem >= 0)
+        sb.AppendLine("Última atualização na fonte oficial: há " + diasSem +
+          " dia(s)." + (ForaDoPortWatch(nome) && diasSem > 3
+            ? " Fora do PortWatch e há mais de 3 dias sem update: " +
+              "pela sua regra, ele é candidato a sair do launcher."
+            : ""));
     }
     sb.AppendLine("Shaders: " + textoShader + "  (cache em " + CacheShaders(nome) + ")");
     sb.AppendLine("Tempo jogado: " + FormatarTempo(TempoMinutos(nome)) +
@@ -1535,7 +1659,8 @@ class Launcher : Form {
     RegistrarHistorico();
     var linhas = new List<string[]>();
     string[] versoes = Versoes();
-    for (int i = 0; i < 6; i++) {
+    foreach (string nomeAtivo in Ativos()) {
+      int i = Array.IndexOf(Nomes, nomeAtivo);
       var hist = Historico(Nomes[i]);
       string ultima = "sem medição", data = "-", versaoMedida = "-";
       if (hist.Count > 0) {
@@ -1553,6 +1678,7 @@ class Launcher : Form {
       if (pw != "") {
         string[] partes = pw.Split('|');
         pwTexto = partes[0] == "fora" ? "fora do ranking"
+          : partes[0] == "teste" ? "em teste, sem nota completa"
           : "#" + partes[0] + " (" + partes[1].Replace(".", ",") + "%)";
       }
       linhas.Add(new[] { Nomes[i], versoes[i], ultima, data, versaoMedida,
@@ -1618,23 +1744,217 @@ class Launcher : Form {
       });
       var ids = new Dictionary<string, string> {
         { "Clancy", "clancy-larp" }, { "Bogdy", "victory-bogdy" },
-        { "VODKA-RDNA", "vodka-rdna" }, { "larp-amd", "larp-amd" },
-        { "VODKA (OG)", "vodka" }, { "larp-more-better", "larp-more-better" } };
+        { "VODKA-RDNA", "vodka-rdna" },
+        { "VODKA (OG)", "vodka" }, { "larp-more-better", "larp-more-better" },
+        { "DarlingLucia", "darlinglucia" }, { "Kelvaroq", "kelvaroq" },
+        { "LarpCity", "larpcity" }, { "Kestrel-Next", "kestrel-next" },
+        { "Darner", "darner" }, { "ReVive", "victoryx" } };
       foreach (var kv in ids) {
         int posicao = builds.FindIndex(b => b[0] == kv.Value);
+        string[] info;
+        string status = porId.TryGetValue(kv.Value, out info) ? info[0] : "ausente";
+        // pw:<port> = posicao|nota|data|status; "teste" = esta no site
+        // em teste mas sem nota completa ainda (nao e "fora do site")
         if (posicao >= 0)
           Config.Extra["pw:" + kv.Key] = (posicao + 1) + "|" +
-            builds[posicao][1] + "|" + dataTexto;
+            builds[posicao][1] + "|" + dataTexto + "|" + status;
+        else if (status == "testing")
+          Config.Extra["pw:" + kv.Key] = "teste|" +
+            (info != null ? info[1] : "0") + "|" + dataTexto + "|" + status;
         else
-          Config.Extra["pw:" + kv.Key] = "fora|-|" + dataTexto;
+          Config.Extra["pw:" + kv.Key] = "fora|-|" + dataTexto + "|" + status;
       }
       try { Config.Salvar(); } catch { }
       Log("PortWatch atualizado (dado de " + dataTexto + ").");
+      portWatchPronto = true;
       BeginInvoke(new Action(AtualizarCardsInfo));
+      BeginInvoke(new Action(VerificarPortsMortos));
     } catch (Exception ex) {
       Log("PortWatch: nao consegui buscar (" + MensagemAmigavel(ex) +
         "); mostrando o ultimo dado salvo.");
     }
+  }
+
+  // ---------- regra do Marcio (24/12/2026): port morto ----------
+  // "se um port parar de ser atualizado por mais de 3 dias e nao estar
+  // mais no site do portwatch... pode tirar ele do launcher e colocar
+  // outro no lugar" + "quando o launcher abrir pode ter um aviso
+  // 'o port X parou de receber atualizacoes! quer apagar?' ai eu clico
+  // em sim e ele apaga do meu pc".
+  // As DUAS condicoes juntas. Nada e apagado sem ele clicar Sim.
+  // Se ele clicar Nao, so pergunta de novo depois de 7 dias.
+  bool ForaDoPortWatch(string nome) {
+    string pw = Config.ExtraDe("pw:" + nome, "");
+    if (pw == "") return false; // sem dado: nao acusa
+    string[] partes = pw.Split('|');
+    if (partes.Length >= 4) return partes[3] != "testing";
+    return partes[0] == "fora"; // formato antigo salvo
+  }
+  // dias desde a ultima release na fonte oficial; -1 = desconhecido
+  int DiasSemAtualizacao(string nome) {
+    DateTime quando;
+    string iso = Config.ExtraDe("release:" + nome, "");
+    if (iso != "" && DateTime.TryParse(iso,
+        System.Globalization.CultureInfo.InvariantCulture,
+        System.Globalization.DateTimeStyles.AdjustToUniversal, out quando))
+      return (int)(DateTime.Now - quando.ToLocalTime()).TotalDays;
+    string salvo;
+    if (Config.AtualizadoSalvo.TryGetValue(nome, out salvo)) {
+      string[] partes = salvo.Split('|');
+      if (partes.Length == 2 && DateTime.TryParseExact(partes[1],
+          "yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture,
+          System.Globalization.DateTimeStyles.None, out quando))
+        return (int)(DateTime.Now - quando).TotalDays;
+    }
+    return -1;
+  }
+  // roda uma vez por abertura, depois que PortWatch E a verificacao de
+  // atualizacoes terminaram (precisa dos dois dados p/ nao acusar errado)
+  void VerificarPortsMortos() {
+    if (mortosVerificados || !portWatchPronto || !updatesProntos) return;
+    if (Util.JogoAberto()) return; // nao interrompe o jogo; fica p/ proxima
+    mortosVerificados = true;
+    var candidatos = new List<string>();
+    foreach (string nome in Ativos()) {
+      string faltando;
+      if (!PastaOk(nome, out faltando)) continue; // nem instalado
+      bool forcado = testarMorto == nome;
+      if (!forcado && !ForaDoPortWatch(nome)) continue;
+      int dias = DiasSemAtualizacao(nome);
+      if (!forcado && dias <= 3) continue;
+      if (forcado && dias < 0) dias = 99;
+      string recusado = forcado ? "" : Config.ExtraDe("mortoRecusado:" + nome, "");
+      DateTime quandoRecusou;
+      if (DateTime.TryParseExact(recusado, "yyyy-MM-dd",
+          System.Globalization.CultureInfo.InvariantCulture,
+          System.Globalization.DateTimeStyles.None, out quandoRecusou) &&
+          (DateTime.Now - quandoRecusou).TotalDays < 7)
+        continue; // ele disse Nao ha pouco: sem spam a cada abertura
+      candidatos.Add(nome);
+    }
+    foreach (string nome in candidatos) {
+      if (Util.JogoAberto()) break;
+      int dias = DiasSemAtualizacao(nome);
+      var resposta = MessageBox.Show(
+        "O port " + nome + " parou de receber atualizações! Quer apagar?\r\n\r\n" +
+        "Ele está fora do PortWatch e a última atualização foi há " + dias +
+        " dias (sua regra: mais de 3 dias sem update e fora do site).\r\n\r\n" +
+        "Sim: apaga a pasta do port do seu PC, tira ele do launcher e " +
+        "coloca o próximo elegível do ranking no lugar. Se o save dele " +
+        "for o mais novo, ele é preservado antes (save-mestre e backup " +
+        "de save nunca são apagados).\r\n" +
+        "Não: mantém tudo como está e só pergunto de novo daqui a 7 dias.",
+        "Port sem atualizações - " + nome,
+        MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+      if (resposta == DialogResult.Yes) {
+        ApagarPort(nome);
+      } else {
+        Config.Extra["mortoRecusado:" + nome] =
+          DateTime.Now.ToString("yyyy-MM-dd");
+        try { Config.Salvar(); } catch { }
+        Log(nome + ": fora do PortWatch e sem update ha " + dias +
+          " dias, mas voce mandou manter. Pergunto de novo em 7 dias.");
+      }
+    }
+  }
+  // pastas de dados do port fora da pasta dele (save/config/cache).
+  // NUNCA inclui a pasta do jogo nem o save-mestre.
+  string[] DadosDoPort(string nome) {
+    if (nome == "Bogdy") return new[] { Caminhos.LocalAppData + @"\VIctoryBogdy" };
+    if (nome == "VODKA-RDNA") return new[] { Caminhos.AppData + @"\app.vglalala.vodka-rdna" };
+    if (nome == "VODKA (OG)") return new[] { Caminhos.AppData + @"\app.skuza.vodka" };
+    if (nome == "DarlingLucia") return new[] { Caminhos.LocalAppData + @"\DarlingLucia" };
+    if (nome == "Kelvaroq") return new[] { Caminhos.AppData + @"\Kelvaroq" };
+    if (nome == "Darner") return new[] { Caminhos.LocalAppData + @"\darner" };
+    if (nome == "larp-more-better")
+      return new[] { Caminhos.LocalAppData + @"\larp-more-better" };
+    return new string[0];
+  }
+  void ApagarPort(string nome) {
+    if (Util.JogoAberto()) {
+      MessageBox.Show("O jogo está aberto. Feche o jogo antes de apagar um port.",
+        "GTA 6 - Ports");
+      return;
+    }
+    string pasta = Config.Pastas[nome];
+    // travas de seguranca: nunca a pasta do jogo, raiz ou save-mestre
+    string pastaCheia = Path.GetFullPath(pasta).TrimEnd('\\');
+    string jogoCheia = Path.GetFullPath(Caminhos.JogoDir).TrimEnd('\\');
+    if (pastaCheia.Length < 8 ||
+        string.Equals(pastaCheia, jogoCheia, StringComparison.OrdinalIgnoreCase) ||
+        pastaCheia.IndexOf("save-mestre", StringComparison.OrdinalIgnoreCase) >= 0) {
+      MessageBox.Show("Não apaguei o " + nome + ": a pasta configurada (" +
+        pasta + ") não parece ser a pasta de um port. Confira a aba Pastas.",
+        "GTA 6 - Ports");
+      Log(nome + ": apagamento BLOQUEADO pela trava de seguranca (" + pasta + ").");
+      return;
+    }
+    // preserva o save antes se ele for o mais novo de todos
+    try {
+      var pastasSave = PastasSave();
+      string saveDele;
+      if (pastasSave.TryGetValue(nome, out saveDele)) {
+        DateTime dele = SaveMaisNovoEm(saveDele);
+        bool maisNovo = dele != DateTime.MinValue;
+        foreach (var kv in pastasSave) {
+          if (kv.Key == nome) continue;
+          if (SaveMaisNovoEm(kv.Value) > dele) maisNovo = false;
+        }
+        if (maisNovo) {
+          string backup = Path.Combine(Caminhos.JogoDir,
+            "backup-save-" + nome + "-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+          Util.CopiarPasta(saveDele, backup);
+          Log(nome + ": save era o mais novo; copia preservada em " + backup + ".");
+          SincronizarSaveDe(nome); // e espalha p/ os outros + save-mestre
+        }
+      }
+    } catch (Exception ex) {
+      Log(nome + ": erro ao preservar o save (" + ex.Message +
+        "); NAO apaguei o port.");
+      MessageBox.Show("Não consegui preservar o save do " + nome +
+        ", então não apaguei nada.\r\n" + ex.Message, "GTA 6 - Ports");
+      return;
+    }
+    Cursor = Cursors.WaitCursor;
+    try {
+      if (Directory.Exists(pasta)) Directory.Delete(pasta, true);
+      foreach (string dados in DadosDoPort(nome))
+        if (Directory.Exists(dados)) Directory.Delete(dados, true);
+      // o Darner mora tambem como darner.exe dentro da pasta do jogo
+      if (nome == "Darner") {
+        string exeNoJogo = Path.Combine(Caminhos.JogoDir, "darner.exe");
+        if (File.Exists(exeNoJogo)) File.Delete(exeNoJogo);
+      }
+    } catch (Exception ex) {
+      Cursor = Cursors.Default;
+      Log(nome + ": ERRO ao apagar - " + ex.Message);
+      MessageBox.Show("Não consegui apagar tudo do " + nome + ":\r\n" +
+        ex.Message + "\r\nEle continua no launcher.", "GTA 6 - Ports");
+      return;
+    }
+    Cursor = Cursors.Default;
+    // sai do launcher; o reserva (ReVive) entra no lugar, se ainda houver
+    var ocultos = Ocultos();
+    if (!ocultos.Contains(nome)) ocultos.Add(nome);
+    string entrou = null;
+    if (nome != "ReVive" && ocultos.Contains("ReVive")) {
+      ocultos.Remove("ReVive");
+      entrou = "ReVive";
+    }
+    Config.Extra["ocultos"] = string.Join(",", ocultos.ToArray());
+    Config.Extra.Remove("mortoRecusado:" + nome);
+    try { Config.Salvar(); } catch { }
+    Log(nome + " apagado do PC e retirado do launcher (regra dos 3 dias " +
+      "fora do PortWatch, confirmado por voce)." +
+      (entrou != null ? " " + entrou + " entrou no lugar (botao Baixar no card)." : ""));
+    RecarregarPaginas();
+    VerificarTudo();
+    MessageBox.Show("O " + nome + " foi apagado do PC e saiu do launcher." +
+      (entrou != null
+        ? "\r\n\r\nO " + entrou + " (próximo elegível Windows/AMD do " +
+          "ranking) entrou no lugar dele: é só clicar em Baixar no card."
+        : "\r\n\r\nNão há outro port reserva conhecido para entrar no lugar agora."),
+      "GTA 6 - Ports");
   }
   // driver da GPU: se mudar, vale recompilar os shaders
   void ConferirDriver() {
@@ -1921,6 +2241,11 @@ class Launcher : Form {
       valores["Pedestres"] = "75%";
       valores["Transito"] = "75%";
       valores["Distancia de desenho"] = "75%";
+      valores["Pedestres (%)"] = "75";
+      valores["Transito (%)"] = "75";
+      valores["Distancia de desenho (%)"] = "75";
+      valores["Escala de render (%)"] = "67";
+      valores["Ray tracing"] = "on";
     } else if (preset == "Equilibrado") {
       valores["Console"] = "series-s";
       valores["Preset grafico"] = "medium";
@@ -1934,6 +2259,11 @@ class Launcher : Form {
       valores["Pedestres"] = "50%";
       valores["Transito"] = "50%";
       valores["Distancia de desenho"] = "50%";
+      valores["Pedestres (%)"] = "50";
+      valores["Transito (%)"] = "50";
+      valores["Distancia de desenho (%)"] = "50";
+      valores["Escala de render (%)"] = "58";
+      valores["Ray tracing"] = "off";
     } else { // Desempenho 60: perfil unico 23/12 (3440x1440 ultrawide,
       // series-s/medium, FSR balanced, FG 2x, densidade 40%, mira 60 exibidos)
       valores["Console"] = "series-s";
@@ -1954,13 +2284,22 @@ class Launcher : Form {
       valores["Pedestres"] = "40%";
       valores["Transito"] = "40%";
       valores["Distancia de desenho"] = "50%";
+      valores["Pedestres (%)"] = "40";
+      valores["Transito (%)"] = "40";
+      valores["Distancia de desenho (%)"] = "50";
+      valores["Escala de render (%)"] = "58";
+      valores["Ray tracing"] = "off";
       valores["Limite de FPS"] = "60";
     }
-    if (port == "larp-amd") {
+    if (port == "LarpCity") {
+      // upscaler/FG do LarpCity ficam no menu F10 dentro do jogo;
+      // aqui so o que o options.ini expoe de verdade
       valores.Clear();
-      valores["Versao do FSR FG"] = "4.0";
-      valores["Limite de FPS"] = preset == "Desempenho 60" ? "60" : "default";
+      valores["Versao do FSR FG"] = "default"; // a mais nova do driver
+      valores["Limite de FPS"] = "60";
     }
+    if (port == "Kestrel-Next")
+      valores["Detalhe de textura"] = preset == "Qualidade" ? "full" : "1 down";
     int aplicados = 0;
     foreach (Campo c in camposPorPort[port]) {
       string valor;
@@ -1986,15 +2325,27 @@ class Launcher : Form {
       " ajustes). Sem backup de config (regra: so save tem backup).");
   }
   Dictionary<string, string> PastasSave() {
-    return new Dictionary<string, string> {
+    var todas = new Dictionary<string, string> {
       { "Clancy", Caminhos.ClancyDir + @"\data\7952987A\saves" },
       { "Bogdy", Caminhos.LocalAppData + @"\VIctoryBogdy\data\7952987A\saves" },
       { "VODKA-RDNA", Caminhos.JogoDir + @"\data\7952987A\saves" },
-      { "larp-amd", Caminhos.LarpDir + @"\data\7952987A\saves" },
       { "VODKA (OG)", Caminhos.VodkaOgDir + @"\data\7952987A\saves" },
       { "larp-more-better", Caminhos.LmbDir + @"\data\7952987A\saves" },
+      { "DarlingLucia", Caminhos.LocalAppData + @"\DarlingLucia\data\7952987A\saves" },
+      { "Kelvaroq", Caminhos.KelvaroqDir + @"\data\7952987A\saves" },
+      { "LarpCity", Caminhos.LarpCityDir + @"\data\7952987A\saves" },
+      { "Kestrel-Next", Caminhos.KestrelDir + @"\data\7952987A\saves" },
+      { "Darner", Caminhos.LocalAppData + @"\darner\data\7952987A\saves" },
+      { "ReVive", Caminhos.ReviveDir + @"\data\7952987A\saves" },
       { "save-mestre", Caminhos.JogoDir + @"\save-mestre\7952987A\saves" }
     };
+    // so os ativos + save-mestre (reserva/oculto nao recebe save)
+    var ativos = Ativos();
+    var resultado = new Dictionary<string, string>();
+    foreach (var kv in todas)
+      if (kv.Key == "save-mestre" || ativos.Contains(kv.Key))
+        resultado[kv.Key] = kv.Value;
+    return resultado;
   }
   static DateTime SaveMaisNovoEm(string pasta) {
     DateTime maisNovo = DateTime.MinValue;
@@ -2151,7 +2502,7 @@ class Launcher : Form {
   Panel PaginaJogar() {
     var p = new Panel();
     p.BackColor = Tema.Fundo;
-    TituloPagina(p, "Jogar", "6 ports, um save. Escolha e entre em Leonida.");
+    TituloPagina(p, "Jogar", Ativos().Count + " ports, um save. Escolha e entre em Leonida.");
     var atualizarTodos = new BotaoPilula();
     botaoAtualizarTodos = atualizarTodos;
     atualizarTodos.CorFundo = Tema.Roxo;
@@ -2164,30 +2515,47 @@ class Launcher : Form {
       "o mais rápido medido no seu PC",
       "carregamento rápido · menu F1",
       "Prepare Shaders após atualizar",
-      "feito para AMD · F9 / F10",
       "AMD experimental · FSR",
-      "build única RX 6000+ · F10 / F9"
+      "build única RX 6000+ · F10 / F9",
+      "FSR 3 · perfil Auto por hardware",
+      "AMD/NVIDIA/Intel · menu F10",
+      "build AMD de teste · F9 / F10",
+      "FSR 4 + FG 2x · F10 / F9",
+      "FSR 4 · menu F1 · PRELOAD SHADERS",
+      "reserva do ranking · F9 / F10"
     };
-    string[] selos = { "PORTWATCH", "PORTWATCH", "PORTWATCH",
-      "AMD", "PORTWATCH", "PORTWATCH" };
+    string[] selos = { "PORTWATCH", "PORTWATCH", "PORTWATCH", "PORTWATCH",
+      "PORTWATCH", "PORTWATCH", "PORTWATCH", "PORTWATCH", "PORTWATCH",
+      "PORTWATCH", "PORTWATCH" };
     Color[,] cores = {
       { Color.FromArgb(124, 58, 237), Color.FromArgb(255, 45, 120) },
       { Color.FromArgb(255, 122, 26), Color.FromArgb(214, 40, 57) },
       { Color.FromArgb(13, 148, 136), Color.FromArgb(45, 129, 255) },
-      { Color.FromArgb(220, 38, 38), Color.FromArgb(124, 58, 237) },
       { Color.FromArgb(45, 129, 255), Color.FromArgb(0, 200, 220) },
-      { Color.FromArgb(16, 185, 129), Color.FromArgb(232, 190, 84) }
+      { Color.FromArgb(16, 185, 129), Color.FromArgb(232, 190, 84) },
+      { Color.FromArgb(236, 72, 153), Color.FromArgb(168, 85, 247) },
+      { Color.FromArgb(234, 179, 8), Color.FromArgb(220, 38, 38) },
+      { Color.FromArgb(34, 197, 94), Color.FromArgb(13, 148, 136) },
+      { Color.FromArgb(99, 102, 241), Color.FromArgb(45, 129, 255) },
+      { Color.FromArgb(249, 115, 22), Color.FromArgb(234, 179, 8) },
+      { Color.FromArgb(148, 163, 184), Color.FromArgb(99, 102, 241) }
     };
     EventHandler[] cliques = {
       (s, e) => AbrirPort("Clancy", Caminhos.ClancyDir + @"\Clancy Launcher.exe", Caminhos.ClancyDir, ""),
       (s, e) => AbrirPort("Bogdy", "cmd.exe", Caminhos.BogdyDir, @"/c """ + Caminhos.BogdyDir + @"\ABRIR-BOGDY.cmd"""),
       (s, e) => AbrirPort("VODKA-RDNA", Caminhos.VodkaDir + @"\vodka-launcher.exe", Caminhos.VodkaDir, ""),
-      (s, e) => AbrirPort("larp-amd", "cmd.exe", Caminhos.LarpDir, @"/c """ + Caminhos.LarpDir + @"\series-s.cmd"""),
       (s, e) => AbrirPort("VODKA (OG)", Caminhos.VodkaOgDir + @"\vodka-launcher.exe", Caminhos.VodkaOgDir, ""),
-      (s, e) => AbrirPort("larp-more-better", Caminhos.LmbDir + @"\larp-launcher.exe", Caminhos.LmbDir, "")
+      (s, e) => AbrirPort("larp-more-better", Caminhos.LmbDir + @"\larp-launcher.exe", Caminhos.LmbDir, ""),
+      (s, e) => AbrirPort("DarlingLucia", Caminhos.DarlingDir + @"\DarlingLucia Launcher.exe", Caminhos.DarlingDir, ""),
+      (s, e) => AbrirPort("Kelvaroq", Caminhos.KelvaroqDir + @"\Kelvaroq.exe", Caminhos.KelvaroqDir, ""),
+      (s, e) => AbrirPort("LarpCity", "cmd.exe", Caminhos.LarpCityDir, @"/c """ + Caminhos.LarpCityDir + @"\series-s.cmd"""),
+      (s, e) => AbrirPort("Kestrel-Next", "cmd.exe", Caminhos.KestrelDir, @"/c """ + Caminhos.KestrelDir + @"\start-kestrel-next.cmd"""),
+      (s, e) => AbrirPort("Darner", Caminhos.JogoDir + @"\darner.exe", Caminhos.JogoDir, ""),
+      (s, e) => AbrirPort("ReVive", ExePort("ReVive"), Caminhos.ReviveDir, "")
     };
     string[] versoes = Versoes();
-    for (int i = 0; i < 6; i++) {
+    var ativosJogar = Ativos();
+    for (int i = 0; i < Nomes.Length; i++) {
       var card = new CardPort();
       card.Nome = Nomes[i];
       card.Sub = subs[i];
@@ -2203,32 +2571,18 @@ class Launcher : Form {
       if (!instalado) card.AtualizadoTexto = "não instalado ainda";
       else {
         string salvo = SalvoAtualizado(nomePort, versoes[i]);
-        if (salvo != null) card.AtualizadoTexto = FormatarAtualizado(salvo);
-        else if (nomePort == "larp-amd") {
-          // sem fonte oficial: data local da instalacao (BUILD.txt)
-          string build = Caminhos.LarpDir + @"\BUILD.txt";
-          DateTime quando = File.Exists(build) ? File.GetLastWriteTime(build)
-            : Directory.GetLastWriteTime(Caminhos.LarpDir);
-          Config.AtualizadoSalvo[nomePort] = versoes[i] + "|" + quando.ToString("yyyy-MM-dd HH:mm");
-          try { Config.Salvar(); } catch { }
-          card.AtualizadoTexto = FormatarAtualizado(Config.AtualizadoSalvo[nomePort]);
-        } else card.AtualizadoTexto = "verificando data da atualização...";
+        card.AtualizadoTexto = salvo != null ? FormatarAtualizado(salvo)
+          : "verificando data da atualização...";
       }
       if (instalado) {
         card.BotaoJogar.Text = "▶  JOGAR";
         card.BotaoJogar.AoClicar = () => cliques[indicePort](null, EventArgs.Empty);
-      } else if (nomePort == "larp-amd") {
-        card.BotaoJogar.Text = "Sem fonte oficial";
-        card.BotaoJogar.CorFundo = Color.FromArgb(60, 60, 74);
-        card.BotaoJogar.AoClicar = () => MessageBox.Show(
-          "O larp-amd saiu do GitHub por DMCA e nao tem fonte oficial ativa.\r\n" +
-          "Por seguranca, o launcher nao baixa ele automaticamente de espelhos.",
-          "GTA 6 - Ports");
       } else {
         card.BotaoJogar.Text = "⬇  BAIXAR";
         card.BotaoJogar.CorFundo = Tema.Roxo;
         card.BotaoJogar.AoClicar = () => BaixarPort(nomePort);
       }
+      card.Visible = ativosJogar.Contains(nomePort);
       cards[i] = card;
       LigarArrasto(card, nomePort);
       p.Controls.Add(card);
@@ -2303,8 +2657,9 @@ class Launcher : Form {
       int posicaoAtual = ordemCards.IndexOf(indiceArrastado);
       int melhorPosicao = posicaoAtual;
       long melhorDistancia = long.MaxValue;
-      for (int pos = 0; pos < 6; pos++) {
+      for (int pos = 0; pos < ordemCards.Count; pos++) {
         CardPort outro = cards[ordemCards[pos]];
+        if (!outro.Visible) continue;
         if (outro == card) continue;
         long ddx = outro.Left + outro.Width / 2 - centro.X;
         long ddy = outro.Top + outro.Height / 2 - centro.Y;
@@ -2325,28 +2680,10 @@ class Launcher : Form {
     };
   }
   void MostrarFps() {
-    string bogdyLog = null;
-    try {
-      var logs = Directory.GetFiles(Caminhos.LocalAppData + @"\VIctoryBogdy\amd-preload-v1\logs", "*-runtime.log");
-      Array.Sort(logs, (x, y) => File.GetLastWriteTime(y).CompareTo(File.GetLastWriteTime(x)));
-      foreach (string l in logs) {
-        if (Util.FpsMediano(l).HasValue) { bogdyLog = l; break; }
-      }
-    } catch { }
-    // larp-more-better/larp-amd gravam as amostras de FPS no play.log.err
-    // (stderr da sessao); o play.log so tem o arranque. Tentar os dois.
-    string[][] candidatosLog = {
-      new[] { Caminhos.ClancyDir + @"\logs\play.log", Caminhos.ClancyDir + @"\logs\play.log.err" },
-      new[] { bogdyLog },
-      new[] { Caminhos.AppData + @"\app.vglalala.vodka-rdna\logs\launcher.log" },
-      new[] { Caminhos.LarpDir + @"\logs\play.log.err", Caminhos.LarpDir + @"\logs\play.log" },
-      new[] { Caminhos.AppData + @"\app.skuza.vodka\logs\launcher.log" },
-      new[] { Caminhos.LmbDir + @"\logs\play.log.err", Caminhos.LmbDir + @"\logs\play.log" }
-    };
     bool mudou = false;
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < Nomes.Length; i++) {
       string arquivoLog = null; double? fps = null;
-      foreach (string cand in candidatosLog[i]) {
+      foreach (string cand in LogsDoPort(Nomes[i])) {
         if (cand == null) continue;
         double? f = Util.FpsMediano(cand);
         if (f.HasValue && (arquivoLog == null ||
@@ -2440,12 +2777,41 @@ class Launcher : Form {
         new[] { "ultra quality", "quality", "balanced", "performance", "ultra performance" }) { Toml = true });
       lista.Add(new Campo("Gerador (FSR/XeSS)", Caminhos.LmbToml, "fg_backend", new[] { "fsr", "xess", "off" }) { Toml = true });
       lista.Add(new Campo("Geracao de quadros", Caminhos.LmbToml, "fg_multiplier", new[] { "off", "2x" }) { Toml = true });
-    } else {
-      lista.Add(new Campo("Limite de FPS", Caminhos.LarpOptions, "frame_rate", new[] { "default", "30", "40", "60" }));
-      lista.Add(new Campo("Versao do FSR FG", Caminhos.LarpOptions, "fsr_fg_version", new[] { "default", "3.1", "4.0" }));
-      lista.Add(new Campo("Nucleos de CPU", Caminhos.LarpOptions, "cpu_cores", new[] { "fast", "free", "title" }));
-      lista.Add(new Campo("Espera de pipeline", Caminhos.LarpOptions, "pipeline_wait", new[] { "full", "8", "16" }));
+    } else if (port == "Kelvaroq") {
+      // graphics.json dele (chaves planas; a tela 3440x1440 fica no
+      // bloco display do arquivo, ja configurado)
+      string[] pct = { "25", "40", "50", "75", "100" };
+      lista.Add(new Campo("Console", Caminhos.KelvaroqJson, "console_request", new[] { "series-s", "series-x" }) { Json = true });
+      lista.Add(new Campo("Limite de FPS", Caminhos.KelvaroqJson, "frame_rate_cap", new[] { "30", "60", "120" }) { Json = true, JsonBool = true });
+      lista.Add(new Campo("Upscaler", Caminhos.KelvaroqJson, "upscaler", new[] { "fsr", "xess", "off" }) { Json = true });
+      lista.Add(new Campo("Escala de render (%)", Caminhos.KelvaroqJson, "render_scale", new[] { "50", "58", "67", "75", "100" }) { Json = true, JsonBool = true });
+      lista.Add(new Campo("Gerador (FSR/XeSS)", Caminhos.KelvaroqJson, "frame_generator", new[] { "fsr", "xess" }) { Json = true });
+      lista.Add(new Campo("Geracao de quadros", Caminhos.KelvaroqJson, "frame_generation", new[] { "off", "2x" }) { Json = true });
+      lista.Add(new Campo("Anti-Lag", Caminhos.KelvaroqJson, "anti_lag", new[] { "true", "false" }) { Json = true, JsonBool = true });
+      lista.Add(new Campo("Textura (0=full, 1=abaixo)", Caminhos.KelvaroqJson, "texture_detail", new[] { "0", "1", "2" }) { Json = true, JsonBool = true });
+      lista.Add(new Campo("Pedestres (%)", Caminhos.KelvaroqJson, "crowd_density", pct) { Json = true, JsonBool = true });
+      lista.Add(new Campo("Transito (%)", Caminhos.KelvaroqJson, "traffic_density", pct) { Json = true, JsonBool = true });
+      lista.Add(new Campo("Distancia de desenho (%)", Caminhos.KelvaroqJson, "draw_distance", pct) { Json = true, JsonBool = true });
+    } else if (port == "LarpCity") {
+      lista.Add(new Campo("Limite de FPS", Caminhos.LarpCityOptions, "frame_rate", new[] { "30", "40", "60" }));
+      lista.Add(new Campo("Versao do FSR FG", Caminhos.LarpCityOptions, "fsr_fg_version", new[] { "default", "3.1" }));
+      lista.Add(new Campo("Orcamento de stream (MB)", Caminhos.LarpCityOptions, "stream_budget", new[] { "default", "2000", "3000" }));
+    } else if (port == "Kestrel-Next") {
+      lista.Add(new Campo("Resolucao", Caminhos.KestrelSettings, "resolution", resolucoes));
+      lista.Add(new Campo("Limite de FPS", Caminhos.KestrelSettings, "frame_rate", new[] { "30", "60", "120" }));
+      lista.Add(new Campo("Tela cheia sem borda", Caminhos.KestrelSettings, "borderless", new[] { "on", "off" }));
+      lista.Add(new Campo("Upscaler", Caminhos.KestrelSettings, "upscaler", new[] { "fsr", "xess", "off" }));
+      lista.Add(new Campo("Modo do upscaler", Caminhos.KestrelSettings, "upscaler_mode",
+        new[] { "ultra quality", "quality", "balanced", "performance", "ultra performance" }));
+      lista.Add(new Campo("Gerador (FSR/XeSS)", Caminhos.KestrelSettings, "frame_generator", new[] { "fsr", "xess" }));
+      lista.Add(new Campo("Geracao de quadros", Caminhos.KestrelSettings, "frame_generation", new[] { "off", "2x" }));
+      lista.Add(new Campo("Ray tracing", Caminhos.KestrelSettings, "ray_tracing", new[] { "off", "on" }));
+      lista.Add(new Campo("Detalhe de textura", Caminhos.KestrelSettings, "texture_detail",
+        new[] { "full", "1 down", "2 down" }));
     }
+    // DarlingLucia, Darner e ReVive: sem chave de config documentada
+    // para mexer daqui; o painel explica onde fica (launcher/F1/F10),
+    // sem inventar chave que o port nao expoe.
     return lista;
   }
 
@@ -2455,7 +2821,7 @@ class Launcher : Form {
     p.BackColor = Tema.Fundo;
     TituloPagina(p, "Gráficos", "Direto nos arquivos de cada port. Sem backup de config (só o save tem backup).");
     int y = 112;
-    foreach (string port in Nomes) {
+    foreach (string port in Ativos()) {
       string nome = port;
       var item = new NavItem(nome);
       item.Size = new Size(210, 44);
@@ -2466,7 +2832,7 @@ class Launcher : Form {
       botoesPortGrafico[nome] = item;
       y += 52;
     }
-    foreach (string port in Nomes) {
+    foreach (string port in Ativos()) {
       var painel = new Panel();
       painel.Location = new Point(282, 108);
       painel.Size = new Size(720, 520);
@@ -2493,8 +2859,20 @@ class Launcher : Form {
         c.Combo = combo;
         cy += 42;
       }
-      if (port == "larp-amd")
-        Rotulo(painel, "Upscaler e geração de quadros ficam no menu F10 dentro do jogo (escolha FSR lá).",
+      if (port == "LarpCity")
+        Rotulo(painel, "Upscaler, modo e geração de quadros ficam no menu F10 dentro do jogo (escolha FSR lá); o painel F9 mostra o desempenho.",
+          28, cy + 8, 9.5f, false, Tema.Suave);
+      if (port == "DarlingLucia")
+        Rotulo(painel, "Sem config editável documentada: o perfil é Auto por hardware (FSR 3) no launcher dele.\r\nNa 1ª abertura, escolha a pasta do jogo e clique Install na aba SDKs (D3D12 Agility + FSR).",
+          28, cy + 8, 9.5f, false, Tema.Suave);
+      if (port == "Darner")
+        Rotulo(painel, "Os gráficos ficam no menu F1 dentro do jogo (inclusive PRELOAD SHADERS).\r\nNa AMD ele escolhe FSR 4 sozinho; se a versão nova der problema, use Classic no F1.",
+          28, cy + 8, 9.5f, false, Tema.Suave);
+      if (port == "ReVive")
+        Rotulo(painel, "Os gráficos ficam no menu F10 dentro do jogo (F9 mostra o HUD). Sem config editável documentada aqui.",
+          28, cy + 8, 9.5f, false, Tema.Suave);
+      if (port == "Kelvaroq")
+        Rotulo(painel, "Tela já configurada em 3440x1440 ultrawide no graphics.json dele; menu F10 dentro do jogo também ajusta.",
           28, cy + 8, 9.5f, false, Tema.Suave);
       if (port == "VODKA (OG)" || port == "larp-more-better")
         Rotulo(painel, "FSR: este port não tem seletor de versão; usa a do runtime dele (a mais nova que ele traz).",
@@ -2519,7 +2897,7 @@ class Launcher : Form {
     salvar.Location = new Point(282, 648);
     salvar.Click += (s, e) => SalvarGraficos();
     p.Controls.Add(salvar);
-    MostrarPainelGrafico("Clancy");
+    MostrarPainelGrafico(Ativos()[0]);
     return p;
   }
   void MostrarPainelGrafico(string port) {
@@ -2543,10 +2921,12 @@ class Launcher : Form {
     p.BackColor = Tema.Fundo;
     TituloPagina(p, "Atualizações", "Fontes oficiais, sem navegador. Save, mods e configs preservados; sem backup de port (só de save).");
     string[] versoes = Versoes();
-    for (int i = 0; i < 6; i++) {
-      string nome = Nomes[i];
+    var ativosUpd = Ativos();
+    for (int linhaIdx = 0; linhaIdx < ativosUpd.Count; linhaIdx++) {
+      string nome = ativosUpd[linhaIdx];
+      int i = Array.IndexOf(Nomes, nome);
       var linha = new Panel();
-      linha.Location = new Point(36, 108 + i * 76);
+      linha.Location = new Point(36, 108 + linhaIdx * 76);
       linha.Size = new Size(972, 64);
       linha.BackColor = Tema.Cartao;
       p.Controls.Add(linha);
@@ -2563,12 +2943,21 @@ class Launcher : Form {
       var bs = new BotaoPilula();
       bs.Size = new Size(210, 42);
       bs.Location = new Point(572, 11);
-      if (nome == "Clancy" || nome == "larp-more-better") {
+      bool semPreparo = nome == "Clancy" || nome == "larp-more-better" ||
+        nome == "DarlingLucia" || nome == "Kelvaroq" || nome == "LarpCity" ||
+        nome == "Kestrel-Next" || nome == "Darner" || nome == "ReVive";
+      if (semPreparo) {
         bs.Text = "Shaders na 1ª abertura";
         bs.CorFundo = Color.FromArgb(60, 60, 74);
+        string extraShader = nome == "Darner"
+          ? "\r\nNo Darner dá para adiantar pelo PRELOAD SHADERS no menu F1 dentro do jogo."
+          : nome == "LarpCity"
+          ? "\r\nA primeira abertura do LarpCity pode demorar bastante compilando (o README fala em até 30-60 min)."
+          : "";
         bs.AoClicar = () => MessageBox.Show(
           "O " + nome + " não tem um modo oficial de preparar os shaders antes de jogar.\r\n" +
-          "Ele compila na primeira abertura de cada versão (demora, uma vez só) e depois abre rápido.",
+          "Ele compila na primeira abertura de cada versão (demora, uma vez só) e depois abre rápido." +
+          extraShader,
           "GTA 6 - Ports");
       } else {
         bs.Text = "Preparar shaders";
@@ -2610,7 +2999,7 @@ class Launcher : Form {
     p.Controls.Add(botaoAvisos);
     AtualizarBotaoAvisos();
     rotuloDisco = Rotulo(p, "Espaço livre: calculando...", 36, 640, 10, true, Tema.Dourado);
-    Rotulo(p, "larp-amd: sem fonte oficial ativa (saiu do GitHub por DMCA).",
+    Rotulo(p, "Regra sua: port fora do PortWatch e há mais de 3 dias sem update gera aviso ao abrir, perguntando se quer apagar.",
       420, 642, 9.5f, false, Tema.Suave);
     return p;
   }
@@ -2648,55 +3037,59 @@ class Launcher : Form {
   }
     // devolve {versao, urlZip, urlHash, publicadoEmIso, notas, tamanho}
   // INCLUINDO prerelease/teste (regra do Marcio: port e tudo versao de teste)
-  string[] ReleaseGithub(string repo, string padraoZip) {
-    string json = Util.BaixarTexto("https://api.github.com/repos/" + repo + "/releases?per_page=10");
+  string[] ReleaseDeJson(string json, string padraoZip) {
     foreach (string trecho in json.Split(new[] { "\"tag_name\"" }, StringSplitOptions.None)) {
       var mt = Regex.Match(trecho, "^\\s*:\\s*\"([^\"]+)\"");
       if (!mt.Success) continue;
       if (Regex.IsMatch(trecho, "\"draft\"\\s*:\\s*true")) continue;
       string publicado = Regex.Match(trecho, "\"published_at\"\\s*:\\s*\"([^\"]+)\"").Groups[1].Value;
-      string zip = "", hash = "";
-      foreach (Match m in Regex.Matches(trecho, "\"browser_download_url\"\\s*:\\s*\"([^\"]+)\"")) {
-        string url = m.Groups[1].Value;
+      string zip = "";
+      var urls = new List<string>();
+      foreach (Match mm in Regex.Matches(trecho, "\"browser_download_url\"\\s*:\\s*\"([^\"]+)\"")) {
+        string url = mm.Groups[1].Value;
+        urls.Add(url);
         string nome = url.Substring(url.LastIndexOf('/') + 1);
         if (Regex.IsMatch(nome, padraoZip) && !nome.Contains("linux")) zip = url;
-        if (nome.EndsWith(".sha256") || nome == "SHA256SUMS.txt") hash = url;
       }
-      if (zip != "") return new[] { mt.Groups[1].Value.TrimStart('v'), zip, hash,
+      if (zip == "") continue;
+      // hash: o do proprio pacote (<pacote>.sha256) ou o SHA256SUMS;
+      // nunca o .sha256 de outro arquivo da mesma release
+      string nomeZip = zip.Substring(zip.LastIndexOf('/') + 1);
+      string hash = "";
+      foreach (string url in urls) {
+        string nome = url.Substring(url.LastIndexOf('/') + 1);
+        if (nome == nomeZip + ".sha256") hash = url;
+        else if ((nome == "SHA256SUMS.txt" || nome.EndsWith(".SHA256SUMS.txt")) && hash == "")
+          hash = url;
+      }
+      return new[] { mt.Groups[1].Value.TrimStart('v'), zip, hash,
         publicado, NotasDoTrecho(trecho), TamanhoDoTrecho(trecho) };
     }
     return new[] { "?", "", "", "", "", "0" };
   }
-
-  // Casa reserva oficial no Forgejo (git.gtahub.st): os repos dos VODKAs no
-  // GitHub cairam por DMCA em 22/12/2026 (erro 451); o espelho oficial
-  // indicado pelo proprio projeto continua publicando as mesmas releases.
-  string[] ReleaseForgejo(string repo, string padraoZip) {
-    string json = Util.BaixarTexto(
-      "https://git.gtahub.st/api/v1/repos/" + repo + "/releases?limit=10");
-    foreach (string trecho in json.Split(new[] { "\"tag_name\"" }, StringSplitOptions.None)) {
-      var mt = Regex.Match(trecho, "^\\s*:\\s*\"([^\"]+)\"");
-      if (!mt.Success) continue;
-      if (Regex.IsMatch(trecho, "\"draft\"\\s*:\\s*true")) continue;
-      string publicado = Regex.Match(trecho, "\"published_at\"\\s*:\\s*\"([^\"]+)\"").Groups[1].Value;
-      string zip = "", hash = "";
-      foreach (Match m in Regex.Matches(trecho, "\"browser_download_url\"\\s*:\\s*\"([^\"]+)\"")) {
-        string url = m.Groups[1].Value;
-        string nome = url.Substring(url.LastIndexOf('/') + 1);
-        if (Regex.IsMatch(nome, padraoZip) && !nome.Contains("linux")) zip = url;
-        if (nome.EndsWith(".sha256") || nome == "SHA256SUMS.txt") hash = url;
-      }
-      if (zip != "") return new[] { mt.Groups[1].Value.TrimStart('v'), zip, hash,
-        publicado, NotasDoTrecho(trecho), TamanhoDoTrecho(trecho) };
-    }
-    return new[] { "?", "", "", "", "", "0" };
+  string[] ReleaseGithub(string repo, string padraoZip) {
+    return ReleaseDeJson(Util.BaixarTexto(
+      "https://api.github.com/repos/" + repo + "/releases?per_page=10"), padraoZip);
+  }
+  // Casa reserva oficial no Forgejo: os repos dos VODKAs no GitHub
+  // cairam por DMCA em 22/12/2026 (erro 451); LarpCity e Darner tambem
+  // publicam no Forgejo proprio/reserva oficial.
+  string[] ReleaseForgejo(string host, string repo, string padraoZip) {
+    return ReleaseDeJson(Util.BaixarTexto(
+      host + "/api/v1/repos/" + repo + "/releases?limit=10"), padraoZip);
   }
   string[] ReleaseVodkaOg() {
-    try { return ReleaseForgejo("skuza/vodka", @"^vodka-win64\.zip$"); }
-    catch { return ReleaseGithub("skuza-oss/vodka", @"^vodka-win64\.zip$"); }
+    // 24/12: o espelho skuza/vodka no gtahub saiu do ar (404); a casa
+    // atual e o espelho do git.vodka.build oficial no mesmo gtahub
+    try { return ReleaseForgejo("https://git.gtahub.st",
+      "github/git.vodka.build--skuza--vodka", @"^vodka-win64\.zip$"); }
+    catch {
+      try { return ReleaseForgejo("https://git.gtahub.st", "skuza/vodka", @"^vodka-win64\.zip$"); }
+      catch { return ReleaseGithub("skuza-oss/vodka", @"^vodka-win64\.zip$"); }
+    }
   }
   string[] ReleaseVodkaRdna() {
-    try { return ReleaseForgejo("VGLALALA/vodka-rdna", @"^vodka-rdna-win64\.zip$"); }
+    try { return ReleaseForgejo("https://git.gtahub.st", "VGLALALA/vodka-rdna", @"^vodka-rdna-win64\.zip$"); }
     catch { return ReleaseGithub("VGLALALA/vodka-rdna", @"^vodka-rdna-win64\.zip$"); }
   }
   // erro cru (ex. 451 DMCA) vira aviso claro, sem travar os outros ports
@@ -2753,6 +3146,24 @@ class Launcher : Form {
     return new[] { "?", "", "", "", "", "0" };
   }
 
+
+  // fonte oficial de cada port (sempre a versao mais nova, incluindo
+  // prerelease/teste - regra do Marcio de 21/12)
+  Dictionary<string, Func<string[]>> Fontes() {
+    return new Dictionary<string, Func<string[]>> {
+      { "Clancy", () => ReleaseGithub("ka1qux/clancy-larp", @"^Clancy-[\w.-]+\.zip$") },
+      { "Bogdy", ReleaseBogdy },
+      { "VODKA-RDNA", ReleaseVodkaRdna },
+      { "VODKA (OG)", ReleaseVodkaOg },
+      { "larp-more-better", ReleaseLmb },
+      { "DarlingLucia", () => ReleaseGithub("Praisser/DarlingLucia", @"Setup\.exe$") },
+      { "Kelvaroq", () => ReleaseGithub("fablinoo/kelvaroq", @"^Kelvaroq-[\w.-]*windows[\w.-]*\.zip$") },
+      { "LarpCity", () => ReleaseForgejo("https://git.larpcity.xyz", "larpcity/larp", @"windows-amd-FULL\.zip$") },
+      { "Kestrel-Next", () => ReleaseGithub("niansi12580/kestrel-next", @"^Kestrel-Next-[\w.-]*win64\.zip$") },
+      { "Darner", () => ReleaseForgejo("https://git.gtahub.st", "TrustNo1/Darner", @"^darner\.exe$") },
+      { "ReVive", () => ReleaseGithub("VictoryX-dev/Revive", @"^ReVIve-AMD-dev-[\w.-]+\.zip$") }
+    };
+  }
   // Botao "Atualizar todos": apagado enquanto verifica e quando nao
   // tem update; acende (roxo vivo, com a quantidade) so se houver
   // atualizacao de verdade em algum port instalado.
@@ -2814,20 +3225,15 @@ class Launcher : Form {
       verificacaoIncompleta = false;
       AtualizarBotaoAtualizarTodos();
       Log("Verificando atualizacoes nas fontes oficiais...");
-      var fontes = new Dictionary<string, Func<string[]>> {
-        { "Clancy", () => ReleaseGithub("ka1qux/clancy-larp", @"^Clancy-[\w.-]+\.zip$") },
-        { "Bogdy", ReleaseBogdy },
-        { "VODKA-RDNA", ReleaseVodkaRdna },
-        { "VODKA (OG)", ReleaseVodkaOg },
-        { "larp-more-better", ReleaseLmb }
-      };
-      string[] nomes = { "Clancy", "Bogdy", "VODKA-RDNA", "VODKA (OG)", "larp-more-better" };
-      string[] instaladas = { VersaoClancy(), VersaoBogdy(), VersaoVodka(), VersaoVodkaOg(), VersaoLmb() };
+      var fontes = Fontes();
+      string[] nomes = Ativos().ToArray();
+      string[] instaladas = new string[nomes.Length];
+      for (int vi = 0; vi < nomes.Length; vi++) instaladas[vi] = VersaoDe(nomes[vi]);
       int pendentes = 0, falhas = 0;
       var fios = new List<Thread>();
       // fontes em paralelo com timeout curto: verificacao rapida ao
       // abrir, sem travar a janela nem segurar o botao aceso/apagado
-      for (int i = 0; i < 5; i++) {
+      for (int i = 0; i < nomes.Length; i++) {
         int indice = i;
         var fio = new Thread(() => {
           string nome = nomes[indice];
@@ -2839,6 +3245,11 @@ class Launcher : Form {
             bool nova = CompararVersao(rel[0], instaladaLocal) > 0 &&
               rel[1] != "" && PastaOk(nome, out faltando);
             if (nova) Interlocked.Increment(ref pendentes);
+            if (rel.Length > 3 && rel[3] != "") {
+              // data da ultima release: alimenta a regra dos 3 dias
+              Config.Extra["release:" + nome] = rel[3];
+              try { Config.Salvar(); } catch { }
+            }
             if (MesmaVersao(rel[0], instaladaLocal) && rel.Length > 3 && rel[3] != "")
               RegistrarAtualizado(nome, instaladaLocal, rel[3]);
             string[] relLocal = rel;
@@ -2882,10 +3293,8 @@ class Launcher : Form {
       updatesPendentes = pendentes;
       verificacaoIncompleta = falhas > 0;
       AtualizarBotaoAtualizarTodos();
-      BeginInvoke(new Action(() => {
-        if (rotuloUpdate.ContainsKey("larp-amd"))
-          rotuloUpdate["larp-amd"].Text = "instalada: " + VersaoLarp() + "   (sem fonte oficial)";
-      }));
+      updatesProntos = true;
+      BeginInvoke(new Action(VerificarPortsMortos));
       Log("Verificacao pronta: " + pendentes + " update(s) pendente(s)" +
         (falhas > 0 ? ", " + falhas + " fonte(s) nao responderam" : "") + ".");
     } catch (Exception ex) {
@@ -2899,9 +3308,9 @@ class Launcher : Form {
   }
   // Dispara o mecanismo oficial de preparar shaders do proprio port e
   // mostra o progresso numa janela do launcher (ver JanelaProgresso).
-  // Correcao de 22/12/2026 (relato do Marcio: clicou no larp-amd, o log
+  // Correcao de 22/12/2026 (relato do Marcio: clicou num port, o log
   // disse "janela de progresso aberta" e nada apareceu compilando):
-  //  - sem LARP_CACHE_DIR o larp-amd gravava o cache em
+  //  - sem LARP_CACHE_DIR o port gravava o cache em
   //    %LOCALAPPDATA%\larp\cache, lugar que o jogo dele nao usa (o
   //    launcher oficial usa <port>\cache); idem VODKAs, cujo cache e o
   //    cacheDir da config deles. Agora as variaveis vao certas.
@@ -2925,7 +3334,7 @@ class Launcher : Form {
     }
     var fila = new List<string>();
     var pulados = new List<string>();
-    foreach (string nome in new[] { "Bogdy", "VODKA-RDNA", "larp-amd", "VODKA (OG)" }) {
+    foreach (string nome in new[] { "Bogdy", "VODKA-RDNA", "VODKA (OG)" }) {
       string texto;
       int status = StatusShaders(nome, out texto);
       string faltando;
@@ -2937,7 +3346,7 @@ class Launcher : Form {
       "Compilar shaders em fila?\r\n\r\n" +
       "Entram na fila: " + (fila.Count == 0 ? "nenhum" : string.Join(", ", fila.ToArray())) + "\r\n" +
       "Pulados: " + (pulados.Count == 0 ? "nenhum" : string.Join(", ", pulados.ToArray())) + "\r\n" +
-      "Clancy e larp-more-better compilam na 1ª abertura (sem mecanismo oficial).\r\n\r\n" +
+      "Os outros ports compilam na 1ª abertura (sem mecanismo oficial de preparar antes).\r\n\r\n" +
       "Pode demorar vários minutos por port; dá para cancelar na janela.",
       "Compilar shaders de todos", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
     if (resposta != DialogResult.Yes) return;
@@ -3010,18 +3419,6 @@ class Launcher : Form {
       psi.WorkingDirectory = Caminhos.BogdyDir;
       psi.EnvironmentVariables["PATH"] = Caminhos.BogdyDir + "\\pwsh;" +
         Environment.GetEnvironmentVariable("PATH");
-    } else if (nome == "larp-amd") {
-      cacheDir = Caminhos.LarpDir + @"\cache";
-      logArquivo = Caminhos.LarpDir + @"\logs\prepare-shaders.log";
-      psi.FileName = Caminhos.LarpDir + @"\bin\larp.exe";
-      psi.Arguments = "prepare-shaders \"" + Caminhos.JogoDir + "\" --pipelines";
-      psi.WorkingDirectory = Caminhos.LarpDir;
-      psi.EnvironmentVariables["LARP_CACHE_DIR"] = cacheDir;
-      psi.EnvironmentVariables["LARP_DATA_DIR"] = Caminhos.LarpDir + @"\data";
-      if (Directory.Exists(Caminhos.LarpDir + @"\bin\fsr"))
-        psi.EnvironmentVariables["LARP_FSR_PATH"] = Caminhos.LarpDir + @"\bin\fsr";
-      if (Directory.Exists(Caminhos.LarpDir + @"\bin\dlss"))
-        psi.EnvironmentVariables["LARP_DLSS_PATH"] = Caminhos.LarpDir + @"\bin\dlss";
     } else {
       bool og = nome == "VODKA (OG)";
       string pasta = og ? Caminhos.VodkaOgDir : Caminhos.VodkaDir;
@@ -3039,7 +3436,7 @@ class Launcher : Form {
         psi.EnvironmentVariables["LARP_FSR_PATH"] = pasta + @"\fsr";
     }
     // nenhuma variavel LARP_* herdada do ambiente (o launcher oficial do
-    // larp-amd limpa todas antes de definir as dele)
+    // launcher oficial limpa todas antes de definir as dele)
     var herdadas = new List<string>();
     foreach (System.Collections.DictionaryEntry kv in psi.EnvironmentVariables)
       if (((string)kv.Key).StartsWith("LARP_")) herdadas.Add((string)kv.Key);
@@ -3051,7 +3448,7 @@ class Launcher : Form {
       var resposta = MessageBox.Show(
         "Preparar os shaders do " + nome + " agora?\r\n\r\n" +
         "Isso usa o mecanismo oficial do proprio port, sem abrir o jogo. " +
-        "Pode demorar varios minutos (o larp-amd fala em ~20 min na primeira vez) " +
+        "Pode demorar varios minutos na primeira vez " +
         "e o PC fica bem ocupado; so precisa uma vez por versao do port e do " +
         "driver da placa.\r\n\r\nO progresso aparece numa janela do launcher, " +
         "que voce pode cancelar quando quiser.\r\nCache: " + cacheDir,
@@ -3211,10 +3608,7 @@ class Launcher : Form {
   }
   void InstalarAtualizacao(string nome, string[] rel) {
     string versao = rel[0];
-    string pasta = nome == "Clancy" ? Caminhos.ClancyDir
-      : nome == "Bogdy" ? Caminhos.BogdyDir
-      : nome == "VODKA (OG)" ? Caminhos.VodkaOgDir
-      : nome == "larp-more-better" ? Caminhos.LmbDir : Caminhos.VodkaDir;
+    string pasta = Config.Pastas[nome];
     // aviso de espaco: download + extracao + folga, antes de baixar
     long tamanhoPacote = 0;
     if (rel.Length > 5) long.TryParse(rel[5], out tamanhoPacote);
@@ -3231,7 +3625,8 @@ class Launcher : Form {
     string temp = pasta + "-update-temp";
     if (Directory.Exists(temp)) Directory.Delete(temp, true);
     Directory.CreateDirectory(temp);
-    string zip = Path.Combine(temp, "pacote.zip");
+    bool pacoteExe = rel[1].ToLower().EndsWith(".exe");
+    string zip = Path.Combine(temp, pacoteExe ? "pacote.exe" : "pacote.zip");
     Log(nome + ": baixando versao " + versao + "...");
     ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072;
     using (var wc = new WebClient()) {
@@ -3249,13 +3644,22 @@ class Launcher : Form {
         wc.DownloadFile(rel[1], zip);
       }
     }
-    if (rel[2] != "") {
+    string hashEsperado = "";
+    if (rel[2] != "") hashEsperado = Util.BaixarTexto(rel[2]).ToLower();
+    else if (nome == "Darner" && rel.Length > 4) {
+      // o Darner publica o SHA-256 nas notas da release
+      var mh = Regex.Match(rel[4].ToLower(), @"\b[a-f0-9]{64}\b");
+      if (mh.Success) hashEsperado = mh.Value;
+    }
+    if (hashEsperado != "") {
       Log(nome + ": conferindo assinatura SHA-256...");
-      string esperado = Util.BaixarTexto(rel[2]).ToLower();
       string calculado = Util.Sha256(zip);
-      if (!esperado.Contains(calculado))
+      if (!hashEsperado.Contains(calculado))
         throw new Exception("assinatura nao bate, atualizacao cancelada por seguranca");
       Log(nome + ": assinatura confere.");
+    } else {
+      Log(nome + ": a fonte nao publica SHA-256 desta versao; " +
+        "download veio da fonte oficial, sem conferencia de hash.");
     }
     // preserva save, mods e configs
     string[] preservar = nome == "Clancy"
@@ -3266,6 +3670,16 @@ class Launcher : Form {
       ? new[] { "data", "lmb.toml" }
       : nome == "VODKA (OG)"
       ? new[] { "mods", "data" }
+      : nome == "Kelvaroq"
+      ? new[] { "mods", "data" }
+      : nome == "LarpCity"
+      ? new[] { "data", "game-dir.txt", "options.ini" }
+      : nome == "Kestrel-Next"
+      ? new[] { "mods", "data", "game_dir.txt", "controls.ini" }
+      : nome == "DarlingLucia" || nome == "ReVive"
+      ? new[] { "mods", "data" }
+      : nome == "Darner"
+      ? new string[0] // save/config/mods dele ficam no LOCALAPPDATA
       : new[] { "mods", "mods-src" };
     string guarda = Path.Combine(temp, "preservar");
     Directory.CreateDirectory(guarda);
@@ -3277,24 +3691,91 @@ class Launcher : Form {
     // sem backup de port (regra do Marcio: so o save tem backup)
     Directory.CreateDirectory(pasta);
     Log(nome + ": instalando...");
-    using (var arquivo = ZipFile.OpenRead(zip)) {
-      foreach (var entrada in arquivo.Entries) {
-        if (entrada.FullName.EndsWith("/")) continue;
-        string nomeEntrada = entrada.FullName;
-        if (nome == "larp-more-better") {
-          int barra = nomeEntrada.IndexOf('/');
-          if (barra > 0) nomeEntrada = nomeEntrada.Substring(barra + 1);
-          if (nomeEntrada == "") continue;
-        }
-        string destino = Path.Combine(pasta, nomeEntrada.Replace('/', '\\'));
-        // nao sobrescreve o que foi preservado
-        bool protegido = false;
-        foreach (string item in preservar)
-          if (nomeEntrada.StartsWith(item + "/") || nomeEntrada == item) protegido = true;
-        if (protegido && nome != "Bogdy") continue;
-        Directory.CreateDirectory(Path.GetDirectoryName(destino));
-        entrada.ExtractToFile(destino, true);
+    if (nome == "Darner") {
+      // exe unico: fica na pasta dele e copiado p/ a pasta do jogo,
+      // ao lado do game_scarlett_master.exe, como manda o projeto
+      File.Copy(zip, Path.Combine(pasta, "darner.exe"), true);
+      File.Copy(zip, Path.Combine(Caminhos.JogoDir, "darner.exe"), true);
+      File.WriteAllText(Path.Combine(pasta, "VERSION.txt"), versao);
+    } else if (nome == "DarlingLucia") {
+      // pacote e um Setup NSIS: extrai com o 7-Zip se houver no PC;
+      // sem 7-Zip, abre o instalador oficial p/ ele concluir na tela
+      string seteZip = null;
+      foreach (string cand in new[] {
+          @"C:\Program Files\7-Zip\7z.exe",
+          @"C:\Program Files (x86)\7-Zip\7z.exe",
+          @"C:\Program Files (x86)\AOMEI Partition Assistant\7z.exe" })
+        if (File.Exists(cand)) { seteZip = cand; break; }
+      if (seteZip == null) {
+        string instalador = Path.Combine(
+          Path.GetDirectoryName(pasta), "DarlingLucia-Setup-" + versao + ".exe");
+        File.Copy(zip, instalador, true);
+        Log(nome + ": sem 7-Zip no PC p/ extrair o Setup; abrindo o " +
+          "instalador oficial (" + instalador + ") p/ voce concluir.");
+        BeginInvoke(new Action(() => {
+          MessageBox.Show("Baixei o instalador oficial do DarlingLucia " +
+            versao + " e vou abrir ele agora.\r\nInstale na pasta " + pasta +
+            " e depois clique Jogar no card.", "Atualizar DarlingLucia");
+          Abrir(instalador, Path.GetDirectoryName(instalador), "");
+        }));
+        try { if (Directory.Exists(temp)) Directory.Delete(temp, true); } catch { }
+        return;
       }
+      string extraido = Path.Combine(temp, "extraido");
+      Directory.CreateDirectory(extraido);
+      var psi7 = new ProcessStartInfo(seteZip,
+        "x -y \"-o" + extraido + "\" \"" + zip + "\"");
+      psi7.UseShellExecute = false;
+      psi7.CreateNoWindow = true;
+      psi7.RedirectStandardOutput = true;
+      psi7.RedirectStandardError = true;
+      using (var proc7 = Process.Start(psi7)) {
+        proc7.StandardOutput.ReadToEnd();
+        proc7.WaitForExit(120000);
+        if (proc7.ExitCode != 0)
+          throw new Exception("o 7-Zip nao conseguiu extrair o Setup do DarlingLucia");
+      }
+      foreach (string item in Directory.GetFileSystemEntries(extraido)) {
+        string nomeItem = Path.GetFileName(item);
+        if (nomeItem == "$PLUGINSDIR" || nomeItem == "Uninstall.exe") continue;
+        if (Directory.Exists(item))
+          Util.CopiarPasta(item, Path.Combine(pasta, nomeItem));
+        else File.Copy(item, Path.Combine(pasta, nomeItem), true);
+      }
+    } else {
+      using (var arquivo = ZipFile.OpenRead(zip)) {
+        // zip com uma pasta raiz unica (Kelvaroq/, Larp/, larp-more-better):
+        // tira a raiz p/ nao criar pasta dentro de pasta
+        string raiz = null;
+        foreach (var entrada in arquivo.Entries) {
+          int barra = entrada.FullName.IndexOf('/');
+          if (barra <= 0) { raiz = null; break; }
+          string primeira = entrada.FullName.Substring(0, barra);
+          if (raiz == null) raiz = primeira;
+          else if (raiz != primeira) { raiz = null; break; }
+        }
+        foreach (var entrada in arquivo.Entries) {
+          if (entrada.FullName.EndsWith("/")) continue;
+          string nomeEntrada = entrada.FullName;
+          if (raiz != null && nomeEntrada.StartsWith(raiz + "/"))
+            nomeEntrada = nomeEntrada.Substring(raiz.Length + 1);
+          if (nomeEntrada == "") continue;
+          string destino = Path.Combine(pasta, nomeEntrada.Replace('/', '\\'));
+          // nao sobrescreve o que foi preservado
+          bool protegido = false;
+          foreach (string item in preservar)
+            if (nomeEntrada.StartsWith(item + "/") || nomeEntrada == item) protegido = true;
+          if (protegido && nome != "Bogdy") continue;
+          Directory.CreateDirectory(Path.GetDirectoryName(destino));
+          entrada.ExtractToFile(destino, true);
+        }
+      }
+      if (nome == "Kestrel-Next" || nome == "ReVive")
+        File.WriteAllText(Path.Combine(pasta, "VERSION.txt"), versao);
+      if (nome == "Kelvaroq")
+        // fix AMD do prebuilt oficial (amd-fps-fix.bat dele)
+        Environment.SetEnvironmentVariable("KELVAROQ_INDIRECT_GUARD", "0",
+          EnvironmentVariableTarget.User);
     }
     // restaura preservados (mods do Bogdy: mantem os do Marcio por cima)
     foreach (string item in preservar) {
@@ -3403,36 +3884,25 @@ class Launcher : Form {
       var atuais = new List<string>();
       var falhas = new List<string>();
       Log("Atualizar todos: verificando nas fontes oficiais...");
-      var fontes = new Dictionary<string, Func<string[]>> {
-        { "Clancy", () => ReleaseGithub("ka1qux/clancy-larp", @"^Clancy-[\w.-]+\.zip$") },
-        { "Bogdy", ReleaseBogdy },
-        { "VODKA-RDNA", ReleaseVodkaRdna },
-        { "VODKA (OG)", ReleaseVodkaOg },
-        { "larp-more-better", ReleaseLmb }
-      };
-      string[] instaladas = Versoes();
-      for (int i = 0; i < Nomes.Length; i++) {
-        string nome = Nomes[i];
+      var fontes = Fontes();
+      foreach (string nome in Ativos()) {
+        int i = Array.IndexOf(Nomes, nome);
+        string instaladaAtual = VersaoDe(nome);
         string faltando;
         if (!PastaOk(nome, out faltando)) {
           Log("Atualizar todos: " + nome + " nao instalado, pulado (use o botao Baixar no card).");
           continue;
         }
-        if (nome == "larp-amd") {
-          Log("Atualizar todos: larp-amd sem fonte oficial ativa, pulado.");
-          atuais.Add(nome + " (sem fonte oficial)");
-          continue;
-        }
         try {
           string[] rel = fontes[nome]();
           infoUpdate[nome] = rel;
-          if (CompararVersao(rel[0], instaladas[i]) <= 0 || rel[1] == "") {
-            if (MesmaVersao(rel[0], instaladas[i]) && rel.Length > 3 && rel[3] != "")
-              RegistrarAtualizado(nome, instaladas[i], rel[3]);
-            Log("Atualizar todos: " + nome + " ja esta na " + instaladas[i] + ".");
-            atuais.Add(nome + " " + instaladas[i]);
+          if (CompararVersao(rel[0], instaladaAtual) <= 0 || rel[1] == "") {
+            if (MesmaVersao(rel[0], instaladaAtual) && rel.Length > 3 && rel[3] != "")
+              RegistrarAtualizado(nome, instaladaAtual, rel[3]);
+            Log("Atualizar todos: " + nome + " ja esta na " + instaladaAtual + ".");
+            atuais.Add(nome + " " + instaladaAtual);
           } else {
-            Log("Atualizar todos: " + nome + " " + instaladas[i] + " -> " + rel[0] + ", baixando...");
+            Log("Atualizar todos: " + nome + " " + instaladaAtual + " -> " + rel[0] + ", baixando...");
             InstalarAtualizacao(nome, rel);
             atualizados.Add(nome + " " + rel[0]);
           }
@@ -3471,12 +3941,7 @@ class Launcher : Form {
     new Thread(() => {
       try {
         Log(nome + ": procurando a versao mais nova na fonte oficial...");
-        string[] rel;
-        if (nome == "Clancy") rel = ReleaseGithub("ka1qux/clancy-larp", @"^Clancy-[\w.-]+\.zip$");
-        else if (nome == "Bogdy") rel = ReleaseBogdy();
-        else if (nome == "VODKA-RDNA") rel = ReleaseVodkaRdna();
-        else if (nome == "VODKA (OG)") rel = ReleaseVodkaOg();
-        else rel = ReleaseLmb();
+        string[] rel = Fontes()[nome]();
         if (rel[1] == "") throw new Exception("nao achei o pacote na fonte oficial");
         Directory.CreateDirectory(Config.Pastas[nome]);
         InstalarAtualizacao(nome, rel);
@@ -3502,8 +3967,13 @@ class Launcher : Form {
   // ---------- pagina Pastas ----------
   Dictionary<string, Label> rotuloPasta = new Dictionary<string, Label>();
   Dictionary<string, Label> statusPasta = new Dictionary<string, Label>();
-  static readonly string[] ChavesPastas = { "jogo", "Clancy", "Bogdy", "VODKA-RDNA", "larp-amd", "VODKA (OG)", "larp-more-better" };
-  static readonly string[] TitulosPastas = { "Pasta do jogo (arquivos originais)", "Clancy", "Bogdy", "VODKA-RDNA", "larp-amd", "VODKA (OG)", "larp-more-better" };
+  string[] ChavesPastas {
+    get {
+      var lista = new List<string> { "jogo" };
+      lista.AddRange(Ativos());
+      return lista.ToArray();
+    }
+  }
 
   string[] Essenciais(string chave) {
     string d = Config.Pastas[chave];
@@ -3513,10 +3983,19 @@ class Launcher : Form {
       Path.Combine(d, "Clancy Launcher.exe"), Path.Combine(d, "launcher.ini") };
     if (chave == "Bogdy") return new[] {
       Path.Combine(d, "victory-amd.exe"), Path.Combine(d, "ABRIR-BOGDY.cmd") };
-    if (chave == "larp-amd") return new[] {
-      Path.Combine(d, @"bin\larp.exe"), Path.Combine(d, "series-s.cmd") };
     if (chave == "larp-more-better") return new[] {
       Path.Combine(d, "larp-launcher.exe"), Path.Combine(d, "lmb.toml") };
+    if (chave == "DarlingLucia") return new[] {
+      Path.Combine(d, "DarlingLucia Launcher.exe"), Path.Combine(d, @"bin\DarlingLucia.exe") };
+    if (chave == "Kelvaroq") return new[] {
+      Path.Combine(d, "Kelvaroq.exe"), Path.Combine(d, @"native\kelvaroq-engine.exe") };
+    if (chave == "LarpCity") return new[] {
+      Path.Combine(d, @"bin\larp.exe"), Path.Combine(d, "series-s.cmd") };
+    if (chave == "Kestrel-Next") return new[] {
+      Path.Combine(d, @"bin\kestrel-next.exe"), Path.Combine(d, "start-kestrel-next.cmd") };
+    if (chave == "Darner") return new[] {
+      Path.Combine(d, "darner.exe"), Path.Combine(Caminhos.JogoDir, "darner.exe") };
+    if (chave == "ReVive") return new[] { ExePort("ReVive") };
     return new[] { Path.Combine(d, "vodka-launcher.exe"), Path.Combine(d, "vodka.exe") };
   }
   bool PastaOk(string chave, out string faltando) {
@@ -3531,6 +4010,7 @@ class Launcher : Form {
   }
   void VerificarTudo() {
     foreach (string chave in ChavesPastas) {
+      if (!statusPasta.ContainsKey(chave)) continue;
       string faltando;
       bool ok = PastaOk(chave, out faltando);
       statusPasta[chave].Text = ok ? "OK" : "faltando: " + faltando;
@@ -3562,8 +4042,13 @@ class Launcher : Form {
     try {
       string bogdyTxt = Path.Combine(Caminhos.BogdyDir, "game-folder.txt");
       if (Directory.Exists(Caminhos.BogdyDir)) File.WriteAllText(bogdyTxt, nova);
-      string larpTxt = Path.Combine(Caminhos.LarpDir, "game-dir.txt");
-      if (Directory.Exists(Caminhos.LarpDir)) File.WriteAllText(larpTxt, nova);
+      string larpCityTxt = Path.Combine(Caminhos.LarpCityDir, "game-dir.txt");
+      if (Directory.Exists(Caminhos.LarpCityDir)) File.WriteAllText(larpCityTxt, nova);
+      string kestrelTxt = Path.Combine(Caminhos.KestrelDir, "game_dir.txt");
+      if (Directory.Exists(Caminhos.KestrelDir)) File.WriteAllText(kestrelTxt, nova);
+      string darnerExe = Path.Combine(Caminhos.DarnerDir, "darner.exe");
+      if (File.Exists(darnerExe) && Directory.Exists(nova))
+        File.Copy(darnerExe, Path.Combine(nova, "darner.exe"), true);
       if (File.Exists(Caminhos.ClancyIni))
         Util.EscreverIni(Caminhos.ClancyIni, "game_dir", nova);
       foreach (string json in new[] { Caminhos.VodkaJson, Caminhos.VodkaOgJson }) {
@@ -3583,8 +4068,20 @@ class Launcher : Form {
   void RecarregarPaginas() {
     int atual = 0;
     for (int i = 0; i < paginas.Length; i++) if (paginas[i].Visible) atual = i;
-    var novas = new Panel[] { PaginaJogar(), PaginaGraficos(), PaginaAtualizacoes(), PaginaSave(), paginas[4], paginas[5] };
-    for (int i = 0; i < 4; i++) {
+    // limpa os mapas p/ nao sobrar controle de port que saiu do launcher
+    camposPorPort.Clear();
+    paineisGrafico.Clear();
+    botoesPortGrafico.Clear();
+    rotuloUpdate.Clear();
+    botaoUpdate.Clear();
+    botaoNotas.Clear();
+    botaoShader.Clear();
+    rotuloPasta.Clear();
+    statusPasta.Clear();
+    botoesPortMods.Clear();
+    var novas = new Panel[] { PaginaJogar(), PaginaGraficos(),
+      PaginaAtualizacoes(), PaginaSave(), PaginaPastas(), PaginaMods() };
+    for (int i = 0; i < paginas.Length; i++) {
       Controls.Remove(paginas[i]);
       paginas[i].Dispose();
       paginas[i] = novas[i];
@@ -3609,7 +4106,8 @@ class Launcher : Form {
       linha.Size = new Size(972, 60);
       linha.BackColor = Tema.Cartao;
       p.Controls.Add(linha);
-      Rotulo(linha, TitulosPastas[i], 24, 8, 12, true, Tema.Texto);
+      Rotulo(linha, chave == "jogo" ? "Pasta do jogo (arquivos originais)" : chave,
+        24, 8, 12, true, Tema.Texto);
       rotuloPasta[chave] = Rotulo(linha, Config.Pastas[chave], 24, 34, 9.5f, false, Tema.Suave);
       statusPasta[chave] = Rotulo(linha, "", 640, 20, 11, true, Tema.Suave);
       var b = new BotaoPilula();
@@ -3623,11 +4121,11 @@ class Launcher : Form {
     var verificar = new BotaoPilula();
     verificar.Text = "Verificar tudo";
     verificar.Size = new Size(260, 50);
-    verificar.Location = new Point(36, 620);
+    verificar.Location = new Point(36, 104 + ChavesPastas.Length * 72 + 16);
     verificar.Click += (s, e) => VerificarTudo();
     p.Controls.Add(verificar);
     Rotulo(p, "Trocar a pasta do jogo atualiza a referência nas configs dos ports.",
-      320, 636, 9.5f, false, Tema.Suave);
+      320, 104 + ChavesPastas.Length * 72 + 32, 9.5f, false, Tema.Suave);
     return p;
   }
 
@@ -3637,17 +4135,23 @@ class Launcher : Form {
   Dictionary<string, NavItem> botoesPortMods = new Dictionary<string, NavItem>();
 
   string PastaMods(string port) {
+    if (port == "Darner") return Caminhos.LocalAppData + @"\darner\mods";
     return Path.Combine(Config.Pastas[port], "mods");
   }
   bool PortTemMods(string port) {
-    return port != "larp-amd" && port != "larp-more-better";
+    // loader documentado: Clancy/Bogdy/VODKAs/Kelvaroq/Kestrel-Next e
+    // Darner (so com DARNER_MODS=1). LMB/DarlingLucia/LarpCity/ReVive:
+    // sem loader documentado, nao promete.
+    return port == "Clancy" || port == "Bogdy" || port == "VODKA-RDNA" ||
+      port == "VODKA (OG)" || port == "Kelvaroq" || port == "Kestrel-Next" ||
+      port == "Darner";
   }
   Panel PaginaMods() {
     var p = new Panel();
     p.BackColor = Tema.Fundo;
     TituloPagina(p, "Mods", "Ligar e desligar renomeando para .off.");
     int y = 112;
-    foreach (string port in Nomes) {
+    foreach (string port in Ativos()) {
       string nome = port;
       var item = new NavItem(nome);
       item.Size = new Size(210, 44);
@@ -3681,7 +4185,7 @@ class Launcher : Form {
       Abrir("explorer.exe", pasta, "\"" + pasta + "\"");
     };
     p.Controls.Add(abrirPasta);
-    MostrarMods("Clancy");
+    MostrarMods(Ativos()[0]);
     return p;
   }
   void MostrarMods(string port) {
@@ -3705,6 +4209,9 @@ class Launcher : Form {
       }
     }
     arquivos.Sort();
+    if (port == "Darner")
+      Rotulo(painelListaMods, "Darner só carrega mods com a variável DARNER_MODS=1 (pasta no LOCALAPPDATA).",
+        28, 8, 9.5f, false, Tema.Dourado);
     if (arquivos.Count == 0) {
       Rotulo(painelListaMods, "Nenhum mod instalado neste port ainda.", 28, 28, 12, true, Tema.Texto);
       Rotulo(painelListaMods, "Use o botão Adicionar mod para copiar um .dll ou .asi para cá.",
@@ -3873,8 +4380,8 @@ class Launcher : Form {
         var filhos = Filhos(pagina);
         if (filhos.Count >= 2) {
           filhos[0].Location = new Point(m, 24);
-          filhos[1].Location = new Point(m + 16, (int)(72 * fs));
-          filhos[1].Padding = new Padding(12, 0, 0, 0);
+          filhos[1].Location = new Point(m + 2, (int)(74 * fs));
+          filhos[1].Padding = new Padding(2, 0, 0, 0);
           filhos[1].Width = Math.Max(200, conteudoW - m * 2 - 320);
         }
       }
@@ -3909,10 +4416,15 @@ class Launcher : Form {
     var atualizarTodos = filhos[2];
     atualizarTodos.Size = new Size(Limitar((int)(300 * fs), 260, 360), Limitar((int)(46 * fs), 42, 56));
     atualizarTodos.Location = new Point(conteudoW - m - atualizarTodos.Width, 28);
-    int cols = disponivel >= 1750 ? 4 : disponivel >= 900 ? 3 : 2;
+    var ativosLayout = Ativos();
+    int totalCards = ativosLayout.Count;
+    // ultrawide maximizado: 5x2; 1920: 4 colunas; normal: 3 com rolagem
+    int cols = disponivel >= 2400 ? 5 : disponivel >= 1450 ? 4
+      : disponivel >= 900 ? 3 : 2;
+    if (cols > totalCards) cols = Math.Max(1, totalCards);
     int gap = Limitar((int)(20 * fs), 16, 28);
     int cardW = (disponivel - (cols - 1) * gap) / cols;
-    int linhas = (6 + cols - 1) / cols;
+    int linhas = (totalCards + cols - 1) / cols;
     int topo = (int)(104 * fs);
     int rodape = (int)(72 * fs);
     int alturaUtil = paginaH - topo - rodape;
@@ -3920,14 +4432,17 @@ class Launcher : Form {
     cardH = Limitar(cardH, 228, 360);
     int gradeH = linhas * cardH + (linhas - 1) * gap;
     int y0 = topo + Math.Max(0, (alturaUtil - gradeH - (int)(54 * fs)) / 2);
-    for (int pos = 0; pos < 6; pos++) {
-      int i = ordemCards[pos];
+    int posVisivel = 0;
+    foreach (int i in ordemCards) {
+      if (cards[i] == null || !ativosLayout.Contains(Nomes[i])) continue;
+      int pos = posVisivel++;
       int col = pos % cols, lin = pos / cols;
       int largura = cardW, x = m + col * (cardW + gap);
-      if (cols == 4 && lin == linhas - 1) {
-        // ultima fileira com 2 cards: cada um ocupa metade da largura
-        largura = (disponivel - gap) / 2;
-        x = m + (pos - 4) * (largura + gap);
+      int restoUltima = totalCards - (linhas - 1) * cols;
+      if (lin == linhas - 1 && restoUltima >= 2 && restoUltima < cols && cols >= 4) {
+        // ultima fileira incompleta: cards dividem a largura toda
+        largura = (disponivel - (restoUltima - 1) * gap) / restoUltima;
+        x = m + (pos - (linhas - 1) * cols) * (largura + gap);
       }
       cards[i].Bounds = new Rectangle(x, y0 + lin * (cardH + gap), largura, cardH);
     }
@@ -3940,26 +4455,36 @@ class Launcher : Form {
         rodapeX += c.Width + 16;
       }
     }
+    int rodapeAltura = 66;
     foreach (Control c in filhos) {
       var l = c as Label;
-      if (l != null && filhos.IndexOf(c) >= 2)
-        l.Location = new Point(rodapeX + 4, rodapeY + (int)(12 * fs));
+      if (l != null && filhos.IndexOf(c) >= 2) {
+        if (rodapeX + 320 <= conteudoW - m)
+          l.Location = new Point(rodapeX + 4, rodapeY + (int)(12 * fs));
+        else {
+          l.Location = new Point(m, rodapeY + (int)(54 * fs));
+          rodapeAltura = 96;
+        }
+      }
     }
-    p.AutoScrollMinSize = new Size(0, rodapeY + 66);
+    p.AutoScrollMinSize = new Size(0, rodapeY + rodapeAltura);
   }
   void LayoutGraficos(int conteudoW, int paginaH, int m, float fs) {
     var p = paginas[1];
     int listaW = Limitar((int)(conteudoW * 0.17), 200, 300);
     int y = (int)(108 * fs);
-    int itemH = Limitar((int)(44 * fs), 42, 56);
-    foreach (string port in Nomes) {
+    int qtdGrafico = Math.Max(1, Ativos().Count);
+    int itemH = Limitar((paginaH - y - 16) / qtdGrafico - 8, 34, 56);
+    foreach (string port in Ativos()) {
+      if (!botoesPortGrafico.ContainsKey(port)) continue;
       botoesPortGrafico[port].Bounds = new Rectangle(m, y, listaW, itemH);
       y += itemH + 8;
     }
     int painelX = m + listaW + Limitar((int)(conteudoW * 0.025), 24, 56);
     int painelW = conteudoW - painelX - m;
     int painelH = Math.Max(300, paginaH - (int)(108 * fs) - (int)(150 * fs));
-    foreach (string port in Nomes) {
+    foreach (string port in Ativos()) {
+      if (!paineisGrafico.ContainsKey(port)) continue;
       var painel = paineisGrafico[port];
       painel.Bounds = new Rectangle(painelX, (int)(108 * fs), painelW, painelH);
       painel.AutoScroll = true;
@@ -4103,8 +4628,9 @@ class Launcher : Form {
     if (p == null || painelListaMods == null) return;
     int listaW = Limitar((int)(conteudoW * 0.17), 200, 300);
     int y = (int)(108 * fs);
-    int itemH = Limitar((int)(44 * fs), 42, 56);
-    foreach (string port in Nomes) {
+    int qtdMods = Math.Max(1, Ativos().Count);
+    int itemH = Limitar((paginaH - y - 16) / qtdMods - 8, 34, 56);
+    foreach (string port in Ativos()) {
       if (!botoesPortMods.ContainsKey(port)) continue;
       botoesPortMods[port].Bounds = new Rectangle(m, y, listaW, itemH);
       y += itemH + 8;
@@ -4165,8 +4691,8 @@ class Launcher : Form {
         int idx = Array.IndexOf(Nomes, nomeOrdem.Trim());
         if (idx >= 0 && !novaOrdem.Contains(idx)) novaOrdem.Add(idx);
       }
-      for (int i = 0; i < 6; i++) if (!novaOrdem.Contains(i)) novaOrdem.Add(i);
-      if (novaOrdem.Count == 6) ordemCards = novaOrdem;
+      for (int i = 0; i < Nomes.Length; i++) if (!novaOrdem.Contains(i)) novaOrdem.Add(i);
+      if (novaOrdem.Count == Nomes.Length) ordemCards = novaOrdem;
     }
     Text = "GTA 6 - Meus Ports";
     ClientSize = new Size(1280, 800);
@@ -4278,6 +4804,7 @@ class Launcher : Form {
     string prepararTeste = null;
     foreach (string a in argsTeste) {
       if (a.StartsWith("--preparar=")) prepararTeste = a.Substring(11);
+      if (a.StartsWith("--testar-morto=")) testarMorto = a.Substring(15);
       if (a.StartsWith("--maximizado")) WindowState = FormWindowState.Maximized;
       if (a.StartsWith("--pagina=")) {
         var mp = Regex.Match(a, @"(\d+)");
@@ -4340,9 +4867,11 @@ class Launcher : Form {
       }
       if (a == "--fila-shaders") Shown += (s, e) => { MostrarPagina(2); CompilarShadersTodos(); };
     }
-    Log("Launcher pronto. Clancy " + VersaoClancy() + " · Bogdy " + VersaoBogdy() +
-      " · VODKA-RDNA " + VersaoVodka() + " · larp-amd " + VersaoLarp() +
-      " · VODKA OG " + VersaoVodkaOg() + " · larp-more-better " + VersaoLmb());
+    var resumoVersoes = new List<string>();
+    foreach (string nomeAtivo in Ativos())
+      resumoVersoes.Add(nomeAtivo + " " + VersaoDe(nomeAtivo));
+    Log("Launcher pronto (" + Ativos().Count + " ports). " +
+      string.Join(" · ", resumoVersoes.ToArray()));
   }
   [System.Runtime.InteropServices.DllImport("user32.dll")]
   static extern bool SetProcessDPIAware();
@@ -4399,13 +4928,31 @@ static class ChecadorVersoes {
           "https://git.gtahub.st/api/v1/repos/VGLALALA/vodka-rdna/releases?limit=10",
           "https://api.github.com/repos/VGLALALA/vodka-rdna/releases?per_page=10" } },
         { "VODKA (OG)", new[] {
+          "https://git.gtahub.st/api/v1/repos/github/git.vodka.build--skuza--vodka/releases?limit=10",
           "https://git.gtahub.st/api/v1/repos/skuza/vodka/releases?limit=10",
           "https://api.github.com/repos/skuza-oss/vodka/releases?per_page=10" } },
         { "larp-more-better", new[] {
-          "https://git.gtahub.st/api/v1/repos/larp-more-better/larp-more-better/releases?limit=10" } }
+          "https://git.gtahub.st/api/v1/repos/larp-more-better/larp-more-better/releases?limit=10" } },
+        { "DarlingLucia", new[] {
+          "https://api.github.com/repos/Praisser/DarlingLucia/releases?per_page=10" } },
+        { "Kelvaroq", new[] {
+          "https://api.github.com/repos/fablinoo/kelvaroq/releases?per_page=10" } },
+        { "LarpCity", new[] {
+          "https://git.larpcity.xyz/api/v1/repos/larpcity/larp/releases?limit=10" } },
+        { "Kestrel-Next", new[] {
+          "https://api.github.com/repos/niansi12580/kestrel-next/releases?per_page=10" } },
+        { "Darner", new[] {
+          "https://git.gtahub.st/api/v1/repos/TrustNo1/Darner/releases?limit=10" } },
+        { "ReVive", new[] {
+          "https://api.github.com/repos/VictoryX-dev/Revive/releases?per_page=10" } }
       };
       var avisos = new List<string>();
+      string ocultosSalvo;
+      var ocultos = Config.Extra.TryGetValue("ocultos", out ocultosSalvo)
+        ? new List<string>(ocultosSalvo.Split(','))
+        : new List<string> { "ReVive" };
       foreach (var kv in fontes) {
+        if (ocultos.Contains(kv.Key)) continue;
         string instalada = VersaoInstalada(kv.Key);
         if (instalada == "?") continue;
         string maisNova = null;
@@ -4468,6 +5015,26 @@ static class ChecadorVersoes {
         string t = File.ReadAllText(Caminhos.LmbDir + @"\bin\BUILD.txt");
         var m = Regex.Match(t, @"version=([\w.-]+)");
         return m.Success ? m.Groups[1].Value : "?";
+      }
+      if (nome == "DarlingLucia") {
+        string v = FileVersionInfo.GetVersionInfo(
+          Caminhos.DarlingDir + @"\DarlingLucia Launcher.exe").FileVersion;
+        return string.IsNullOrEmpty(v) ? "?" : v.Trim();
+      }
+      if (nome == "Kelvaroq") {
+        var m = Regex.Match(File.ReadAllText(
+          Caminhos.KelvaroqDir + @"\RELEASE_NOTES.md"), @"Kelvaroq\s+([\w.-]+)");
+        return m.Success ? m.Groups[1].Value : "?";
+      }
+      if (nome == "LarpCity") {
+        var m = Regex.Match(File.ReadAllText(
+          Caminhos.LarpCityDir + @"\BUILD.txt"), @"LarpCity\s+v([\w.-]+)");
+        return m.Success ? m.Groups[1].Value.Replace("amd-", "") : "?";
+      }
+      if (nome == "Kestrel-Next" || nome == "Darner" || nome == "ReVive") {
+        string pastaVersao = nome == "Kestrel-Next" ? Caminhos.KestrelDir
+          : nome == "Darner" ? Caminhos.DarnerDir : Caminhos.ReviveDir;
+        return File.ReadAllText(pastaVersao + @"\VERSION.txt").Trim();
       }
       string pasta = nome == "VODKA (OG)" ? Caminhos.VodkaOgDir : Caminhos.VodkaDir;
       foreach (string l in File.ReadAllLines(pasta + @"\CHANGELOG.md")) {
