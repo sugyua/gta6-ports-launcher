@@ -454,10 +454,13 @@ class NavItem : Control {
   }
 }
 
-// card de port com arte em gradiente
+// card de port sem espaco de imagem: faixa de cor fina, cabecalho
+// compacto, FPS em destaque com barra da meta de 30 e botao largo.
 class CardPort : Control {
   public string Nome, Sub, Versao, Selo, FpsTexto, DataFps, AtualizadoTexto;
   public string FpsAnteriorTexto = "";
+  public string FpsRotulo = ""; // ex.: "Média v2.0.1"
+  public double FpsValor = -1; // -1 = sem medicao
   public bool FpsAmarelo = false; // media de versao antiga, atual sem medir
   public string ShaderTexto = "", TempoTexto = "";
   public int ShaderOk = -1; // 1 pronto, 0 falta compilar, -1 neutro
@@ -467,104 +470,156 @@ class CardPort : Control {
   public CardPort() {
     SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
       ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-    Size = new Size(316, 260);
+    Size = new Size(316, 246);
     BotaoJogar = new BotaoPilula();
     BotaoJogar.Text = "▶  JOGAR";
-    BotaoJogar.Size = new Size(118, 56);
-    BotaoJogar.Location = new Point(20, 188);
+    BotaoJogar.Size = new Size(280, 44);
+    BotaoJogar.Location = new Point(18, 188);
     Controls.Add(BotaoJogar);
+  }
+  float Escala() {
+    return Math.Max(0.92f, Math.Min(1.28f,
+      Math.Min(Width / 262f, Height / 246f)));
   }
   protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); }
   protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); }
   protected override void OnResize(EventArgs e) {
     base.OnResize(e);
     if (BotaoJogar == null) return;
-    float fs = Math.Max(0.95f, Math.Min(1.5f, Math.Min(Width / 316f, Height / 260f)));
-    int bw = (int)Math.Min(Width * 0.38, 118 * fs + 20);
-    int bh = (int)(56 * fs);
-    BotaoJogar.Size = new Size(bw, bh);
-    BotaoJogar.Location = new Point((int)(20 * fs), Height - bh - (int)(16 * fs));
-    BotaoJogar.Font = Tema.F(11 * fs, true);
+    float fs = Escala();
+    int margem = (int)(18 * fs);
+    int bh = (int)(44 * fs);
+    BotaoJogar.Size = new Size(Width - margem * 2, bh);
+    BotaoJogar.Location = new Point(margem, Height - bh - (int)(14 * fs));
+    BotaoJogar.Font = Tema.F(11.5f * fs, true);
+  }
+  string Iniciais() {
+    if (string.IsNullOrEmpty(Nome)) return "VI";
+    var partes = Nome.Split(new char[] { ' ', '-', '(', ')' },
+      StringSplitOptions.RemoveEmptyEntries);
+    if (partes.Length >= 2)
+      return ("" + partes[0][0] + partes[1][0]).ToUpper();
+    return Nome.Substring(0, 1).ToUpper();
   }
   protected override void OnPaint(PaintEventArgs e) {
     var g = e.Graphics;
     Tema.Suavizar(g);
     g.Clear(Tema.Fundo);
-    float fs = Math.Max(0.95f, Math.Min(1.5f, Math.Min(Width / 316f, Height / 260f)));
-    int margem = (int)(20 * fs);
-    int arteH = (int)Math.Min(Height - 214 * fs, Math.Max(58 * fs, Height * 0.40));
+    float fs = Escala();
+    int margem = (int)(18 * fs);
+    int larguraTexto = Width - margem * 2;
     var r = new Rectangle(0, 0, Width - 1, Height - 1);
     using (var caminho = Tema.Arredondado(r, (int)(10 * fs))) {
       using (var pincel = new SolidBrush(hover ? Tema.CartaoHover : Tema.Cartao))
         g.FillPath(pincel, caminho);
-      var arte = new Rectangle(0, 0, Width - 1, arteH);
+      // faixa fina na cor do port (identidade sem ocupar area de imagem)
       g.SetClip(caminho);
-      using (var pincel = new System.Drawing.Drawing2D.LinearGradientBrush(arte, Cor1, Cor2, 35f))
-        g.FillRectangle(pincel, arte);
-      float sol = Math.Min(Width, arteH) * 0.34f;
-      using (var pincel = new SolidBrush(Color.FromArgb(70, 255, 255, 255)))
-        g.FillEllipse(pincel, Width - sol - 30 * fs, arteH * 0.16f, sol, sol);
-      using (var caneta = new Pen(Color.FromArgb(60, 255, 255, 255), 2 * fs))
-        for (int i = 0; i < 4; i++)
-          g.DrawLine(caneta, 0, arteH - (28 - i * 11) * fs, Width, arteH - (44 - i * 11) * fs);
-      using (var fonte = new Font("Segoe UI", 54 * fs, FontStyle.Bold))
-      using (var pincel = new SolidBrush(Color.FromArgb(52, 255, 255, 255)))
-        g.DrawString("VI", fonte, pincel, 14 * fs, 8 * fs);
+      var faixa = new Rectangle(0, 0, Width, Math.Max(4, (int)(6 * fs)));
+      using (var pincel = new System.Drawing.Drawing2D.LinearGradientBrush(
+          faixa, Cor1, Cor2, 0f))
+        g.FillRectangle(pincel, faixa);
       g.ResetClip();
       using (var caneta = new Pen(hover ? Tema.Dourado : Tema.Borda, hover ? 2 : 1))
         g.DrawPath(caneta, caminho);
     }
+    // cabecalho: selo de cor com iniciais + nome/versao/dica
+    int chip = (int)(42 * fs);
+    int yTopo = (int)((string.IsNullOrEmpty(Selo) ? 16 : 30) * fs);
     if (!string.IsNullOrEmpty(Selo)) {
-      using (var fonte = Tema.F(8.5f * fs, true)) {
-        var tam = g.MeasureString(Selo, fonte);
-        var rs = new RectangleF(Width - tam.Width - 28 * fs, 14 * fs,
-          tam.Width + 16 * fs, 22 * fs);
-        using (var caminho = Tema.Arredondado(Rectangle.Round(rs), (int)(11 * fs)))
-        using (var pincel = new SolidBrush(Color.FromArgb(190, 20, 18, 24)))
-          g.FillPath(pincel, caminho);
-        using (var pincel = new SolidBrush(Tema.Dourado))
-        using (var formato = new StringFormat()) {
-          formato.Alignment = StringAlignment.Center;
-          formato.LineAlignment = StringAlignment.Center;
-          g.DrawString(Selo, fonte, pincel, rs, formato);
-        }
-      }
+      string seloTopo = (Selo ?? "").Replace("% PORTWATCH", "%")
+        .Replace("FORA DO RANKING PORTWATCH", "fora do ranking PortWatch")
+        .Replace("PORTWATCH", "PortWatch");
+      Texto(g, seloTopo.StartsWith("#") ? "PortWatch " + seloTopo : seloTopo,
+        8.5f, true, Tema.Dourado, margem, 8 * fs, larguraTexto, 16 * fs,
+        fs, true);
     }
-    int larguraTexto = Width - margem * 2;
-    int y = arteH + (int)(8 * fs);
-    Texto(g, Nome, 17, true, Tema.Texto, margem, y, larguraTexto, 34 * fs, fs, false);
-    y += (int)(36 * fs);
-    Texto(g, "versão " + Versao + (string.IsNullOrEmpty(DataFps) ? "" : "  ·  medido em " + DataFps),
-      10, true, Tema.Dourado, margem, y, larguraTexto, 22 * fs, fs, false);
-    y += (int)(24 * fs);
-    Texto(g, Sub, 9.5f, false, Tema.Suave, margem, y, larguraTexto, 20 * fs, fs, false);
-    y += (int)(22 * fs);
-    if (!string.IsNullOrEmpty(AtualizadoTexto))
-      Texto(g, AtualizadoTexto, 9, false, Tema.Suave, margem, y, larguraTexto, 20 * fs, fs, false);
-    y += (int)(21 * fs);
+    var rChip = new Rectangle(margem, yTopo + (int)(4 * fs), chip, chip);
+    using (var caminho = Tema.Arredondado(rChip, (int)(10 * fs)))
+    using (var pincel = new System.Drawing.Drawing2D.LinearGradientBrush(
+        rChip, Cor1, Cor2, 45f))
+      g.FillPath(pincel, caminho);
+    Texto(g, Iniciais(), 13, true, Color.White, rChip.X, rChip.Y,
+      rChip.Width, rChip.Height, fs, false, true);
+    int xTexto = margem + chip + (int)(12 * fs);
+    int larguraCab = Width - xTexto - margem;
+    Texto(g, Nome, 17, true, Tema.Texto, xTexto, yTopo,
+      larguraCab, 28 * fs, fs, false);
+    string selo = (Selo ?? "").Replace("% PORTWATCH", "% PortWatch")
+      .Replace("FORA DO RANKING PORTWATCH", "fora do ranking")
+      .Replace("PORTWATCH", "PortWatch");
+    string linhaVersao = string.IsNullOrEmpty(DataFps)
+      ? "versão " + Versao
+      : "v" + Versao + "  ·  medido " + DataFps;
+    Texto(g, linhaVersao, 9.5f, true, Tema.Dourado, xTexto,
+      yTopo + 28 * fs, larguraCab, 18 * fs, fs, false);
+    Texto(g, Sub, 9, false, Tema.Suave, xTexto,
+      yTopo + 46 * fs, larguraCab, 16 * fs, fs, false);
+    // bloco de baixo ancorado no botao: status, atualizado, barra, FPS
+    int yBotao = BotaoJogar != null ? BotaoJogar.Top : Height - (int)(58 * fs);
+    int yAtualizado = yBotao - (int)(24 * fs);
+    int yStatus = yAtualizado - (int)(22 * fs);
+    int yBarra = yStatus - (int)(16 * fs);
+    int yFps = yBarra - (int)(64 * fs);
+    int yDivisor = yTopo + (int)(70 * fs);
+    if (yDivisor < yFps - 8 * fs) {
+      using (var caneta = new Pen(Color.FromArgb(46, 47, 54), 1))
+        g.DrawLine(caneta, margem, yDivisor, Width - margem, yDivisor);
+    }
+    // FPS em destaque: numero grande a esquerda, rotulo/anterior a direita
+    if (FpsValor >= 0) {
+      Color corFps = FpsAmarelo ? Color.FromArgb(255, 214, 0) : Tema.Texto;
+      string valor = FpsValor.ToString("0.0",
+        System.Globalization.CultureInfo.InvariantCulture).Replace(".", ",");
+      Texto(g, valor + " FPS", 23, true, corFps, margem, yFps,
+        larguraTexto * 0.52f, 56 * fs, fs, false);
+      float xDir = margem + larguraTexto * 0.52f;
+      float larguraDir = larguraTexto * 0.48f;
+      Texto(g, FpsRotulo, 10, true, corFps, xDir, yFps + 2 * fs,
+        larguraDir, 20 * fs, fs, true);
+      if (FpsAmarelo)
+        Texto(g, "⚠ medir versão nova", 8.5f, false,
+          Color.FromArgb(255, 214, 0), xDir, yFps + 22 * fs,
+          larguraDir, 18 * fs, fs, true);
+      if (!string.IsNullOrEmpty(FpsAnteriorTexto))
+        Texto(g, FpsAnteriorTexto, 8.5f, false, Tema.Suave, xDir,
+          yFps + (FpsAmarelo ? 40 : 23) * fs, larguraDir, 18 * fs, fs, true);
+      // barra da meta: 30 de base (= 60 exibidos com FG 2x)
+      int barraH = Math.Max(5, (int)(6 * fs));
+      var rBarra = new Rectangle(margem, yBarra, larguraTexto, barraH);
+      using (var caminho = Tema.Arredondado(rBarra, barraH / 2))
+      using (var pincel = new SolidBrush(Color.FromArgb(46, 47, 54)))
+        g.FillPath(pincel, caminho);
+      double fracao = Math.Min(1.0, FpsValor / 30.0);
+      int larguraFill = Math.Max(barraH, (int)(larguraTexto * fracao));
+      var rFill = new Rectangle(margem, yBarra, larguraFill, barraH);
+      using (var caminho = Tema.Arredondado(rFill, barraH / 2))
+      using (var pincel = new System.Drawing.Drawing2D.LinearGradientBrush(
+          rBarra, Cor1, Cor2, 0f))
+        g.FillPath(pincel, caminho);
+    } else {
+      Texto(g, "sem medição ainda", 13, true, Tema.Suave, margem, yFps,
+        larguraTexto, 30 * fs, fs, false);
+      Texto(g, "jogue uma vez para medir o FPS", 9, false, Tema.Suave,
+        margem, yFps + 30 * fs, larguraTexto, 18 * fs, fs, false);
+    }
     if (!string.IsNullOrEmpty(ShaderTexto)) {
       Color corShader = ShaderOk == 1 ? Color.FromArgb(80, 220, 140)
         : ShaderOk == 0 ? Color.FromArgb(255, 176, 66) : Tema.Suave;
       Texto(g, ShaderTexto + (string.IsNullOrEmpty(TempoTexto) ? "" : "   ·   " + TempoTexto),
-        9, true, corShader, margem, y, larguraTexto, 20 * fs, fs, false);
+        9, true, corShader, margem, yStatus, larguraTexto, 20 * fs, fs, false);
     }
-    if (!string.IsNullOrEmpty(FpsTexto)) {
-      int bw = BotaoJogar != null ? BotaoJogar.Width : 118;
-      float xFps = margem + bw + 10;
-      float larguraFps = Width - margem - bw - 10;
-      float yFps = Height - 72 * fs;
-      // amarelo = media de versao antiga; a versao atual ainda nao
-      // foi medida. Abaixo, a media da ultima versao testada antes.
-      Texto(g, FpsTexto, 10, true,
-        FpsAmarelo ? Color.FromArgb(255, 214, 0) : Tema.Texto,
-        xFps, yFps, larguraFps, 26 * fs, fs, true);
-      if (!string.IsNullOrEmpty(FpsAnteriorTexto))
-        Texto(g, FpsAnteriorTexto, 8.5f, false, Tema.Suave,
-          xFps, yFps + 26 * fs, larguraFps, 20 * fs, fs, true);
-    }
+    if (!string.IsNullOrEmpty(AtualizadoTexto))
+      Texto(g, AtualizadoTexto, 9, false, Tema.Suave, margem, yAtualizado,
+        larguraTexto, 20 * fs, fs, false);
   }
   static void Texto(Graphics g, string texto, float tamanho, bool negrito, Color cor,
       float x, float y, float largura, float altura, float escala, bool direita) {
+    Texto(g, texto, tamanho, negrito, cor, x, y, largura, altura, escala,
+      direita, false);
+  }
+  static void Texto(Graphics g, string texto, float tamanho, bool negrito, Color cor,
+      float x, float y, float largura, float altura, float escala, bool direita,
+      bool centro) {
     float tamanhoUso = tamanho * escala;
     using (var fonteTeste = Tema.F(tamanhoUso, negrito)) {
       float larguraTexto = g.MeasureString(texto, fonteTeste).Width;
@@ -575,7 +630,8 @@ class CardPort : Control {
     using (var pincel = new SolidBrush(cor))
     using (var formato = new StringFormat()) {
       formato.LineAlignment = StringAlignment.Center;
-      if (direita) formato.Alignment = StringAlignment.Far;
+      if (centro) formato.Alignment = StringAlignment.Center;
+      else if (direita) formato.Alignment = StringAlignment.Far;
       formato.Trimming = StringTrimming.EllipsisCharacter;
       formato.FormatFlags = StringFormatFlags.NoWrap;
       g.DrawString(texto, fonte, pincel,
@@ -1275,11 +1331,19 @@ class Launcher : Form {
       if (Config.FpsSalvo.TryGetValue(nome, out salvo)) {
         string[] partes = salvo.Split('|');
         cards[i].FpsTexto = "Média: " + FpsBr(partes[0]) + " FPS";
+        cards[i].FpsRotulo = "Média";
+        double valorSalvo;
+        cards[i].FpsValor = double.TryParse(partes[0],
+          System.Globalization.NumberStyles.Float,
+          System.Globalization.CultureInfo.InvariantCulture, out valorSalvo)
+          ? valorSalvo : -1;
         cards[i].DataFps = partes.Length > 1 ? partes[1] : "";
         cards[i].FpsAnteriorTexto = "versão não registrada";
         cards[i].FpsAmarelo = atual != "" && atual != "?";
       } else {
         cards[i].FpsTexto = "sem medição ainda";
+        cards[i].FpsRotulo = "";
+        cards[i].FpsValor = -1;
         cards[i].DataFps = "";
         cards[i].FpsAnteriorTexto = "";
         cards[i].FpsAmarelo = false;
@@ -1289,6 +1353,12 @@ class Launcher : Form {
     cards[i].FpsTexto = principal[2] == "?"
       ? "Média: " + FpsBr(principal[1]) + " FPS"
       : "Média v" + principal[2] + ": " + FpsBr(principal[1]) + " FPS";
+    cards[i].FpsRotulo = principal[2] == "?" ? "Média" : "Média v" + principal[2];
+    double valorPrincipal;
+    cards[i].FpsValor = double.TryParse(principal[1],
+      System.Globalization.NumberStyles.Float,
+      System.Globalization.CultureInfo.InvariantCulture, out valorPrincipal)
+      ? valorPrincipal : -1;
     DateTime quando;
     cards[i].DataFps = DateTime.TryParseExact(principal[0],
         "yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture,
@@ -1304,7 +1374,7 @@ class Launcher : Form {
       string deltaTexto = delta.ToString("+0.0;-0.0;0.0",
         System.Globalization.CultureInfo.InvariantCulture).Replace(".", ",");
       cards[i].FpsAnteriorTexto = (anterior[2] == "?"
-          ? "antes versão ?: " : "antes v" + anterior[2] + ": ") +
+          ? "antes ?: " : "antes v" + anterior[2] + ": ") +
         FpsBr(anterior[1]) + " (" + deltaTexto + ")";
     }
   }
@@ -2081,7 +2151,7 @@ class Launcher : Form {
   Panel PaginaJogar() {
     var p = new Panel();
     p.BackColor = Tema.Fundo;
-    TituloPagina(p, "Jogar", "Seis ports, um save. Escolha e entre em Leonida.");
+    TituloPagina(p, "Jogar", "6 ports, um save. Escolha e entre em Leonida.");
     var atualizarTodos = new BotaoPilula();
     botaoAtualizarTodos = atualizarTodos;
     atualizarTodos.CorFundo = Tema.Roxo;
@@ -3803,7 +3873,8 @@ class Launcher : Form {
         var filhos = Filhos(pagina);
         if (filhos.Count >= 2) {
           filhos[0].Location = new Point(m, 24);
-          filhos[1].Location = new Point(m + 2, (int)(72 * fs));
+          filhos[1].Location = new Point(m + 16, (int)(72 * fs));
+          filhos[1].Padding = new Padding(12, 0, 0, 0);
           filhos[1].Width = Math.Max(200, conteudoW - m * 2 - 320);
         }
       }
@@ -3846,9 +3917,9 @@ class Launcher : Form {
     int rodape = (int)(72 * fs);
     int alturaUtil = paginaH - topo - rodape;
     int cardH = (alturaUtil - (linhas - 1) * gap) / linhas;
-    cardH = Limitar(cardH, 260, 620);
+    cardH = Limitar(cardH, 228, 360);
     int gradeH = linhas * cardH + (linhas - 1) * gap;
-    int y0 = topo + Math.Max(0, (alturaUtil - gradeH) / 3);
+    int y0 = topo + Math.Max(0, (alturaUtil - gradeH - (int)(54 * fs)) / 2);
     for (int pos = 0; pos < 6; pos++) {
       int i = ordemCards[pos];
       int col = pos % cols, lin = pos / cols;
@@ -3950,7 +4021,7 @@ class Launcher : Form {
     int linhaH = (alturaUtil - (linhas.Count - 1) * gap) / Math.Max(1, linhas.Count);
     linhaH = Limitar(linhaH, 56, 104);
     int gradeH = linhas.Count * linhaH + (linhas.Count - 1) * gap;
-    int y0 = topo + Math.Max(0, (alturaUtil - gradeH) / 3);
+    int y0 = topo + Math.Max(0, (alturaUtil - gradeH - (int)(54 * fs)) / 2);
     for (int i = 0; i < linhas.Count; i++) {
       var linha = linhas[i];
       linha.Bounds = new Rectangle(m, y0 + i * (linhaH + gap), disponivel, linhaH);
