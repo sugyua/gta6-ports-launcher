@@ -496,6 +496,29 @@ class CardPort : Control {
   public bool FpsAmarelo = false; // media de versao antiga, atual sem medir
   public string ShaderTexto = "", TempoTexto = "";
   public int ShaderOk = -1; // 1 pronto, 0 falta compilar, -1 neutro
+  // compilacao de shaders no card (pedido dele 25/12 16h40): animacao +
+  // contagem real X de Y, faltando e porcentagem
+  public bool Compilando = false, NaFilaShaders = false;
+  public long CompFeitos = -1, CompTotal = -1;
+  public DateTime CompInicio = DateTime.MinValue;
+  int faseAnimacao = 0;
+  System.Windows.Forms.Timer relogioAnimacao;
+  public void DefinirCompilacao(bool compilando, bool naFila, long feitos,
+      long total, DateTime inicio) {
+    bool mudou = Compilando != compilando || NaFilaShaders != naFila ||
+      CompFeitos != feitos || CompTotal != total;
+    Compilando = compilando; NaFilaShaders = naFila;
+    CompFeitos = feitos; CompTotal = total; CompInicio = inicio;
+    if ((compilando || naFila) && relogioAnimacao == null) {
+      relogioAnimacao = new System.Windows.Forms.Timer();
+      relogioAnimacao.Interval = 110;
+      relogioAnimacao.Tick += (s2, e2) => { faseAnimacao++; Invalidate(); };
+      relogioAnimacao.Start();
+    } else if (!compilando && !naFila && relogioAnimacao != null) {
+      relogioAnimacao.Stop(); relogioAnimacao.Dispose(); relogioAnimacao = null;
+    }
+    if (mudou) Invalidate();
+  }
   public Color Cor1, Cor2;
   public BotaoPilula BotaoJogar;
   bool hover;
@@ -634,7 +657,58 @@ class CardPort : Control {
       Texto(g, "jogue uma vez para medir o FPS", 9, false, Tema.Suave,
         margem, yFps + 30 * fs, larguraTexto, 18 * fs, fs, false);
     }
-    if (!string.IsNullOrEmpty(ShaderTexto)) {
+    if (Compilando || NaFilaShaders) {
+      // barra animada (listras andando) + contagem real, sem inventar numero
+      int barraH2 = Math.Max(7, (int)(9 * fs));
+      var rBarra2 = new Rectangle(margem, yBarra - (int)(2 * fs), larguraTexto, barraH2);
+      using (var caminho = Tema.Arredondado(rBarra2, barraH2 / 2))
+      using (var pincel = new SolidBrush(Color.FromArgb(46, 47, 54)))
+        g.FillPath(pincel, caminho);
+      double fracao2 = (CompTotal > 0 && CompFeitos >= 0)
+        ? Math.Min(1.0, (double)CompFeitos / CompTotal) : 0;
+      int larguraFill2 = NaFilaShaders ? 0
+        : Math.Max(barraH2, (int)(larguraTexto * fracao2));
+      if (larguraFill2 > 0) {
+        var rFill2 = new Rectangle(margem, rBarra2.Y, larguraFill2, barraH2);
+        using (var caminho = Tema.Arredondado(rFill2, barraH2 / 2)) {
+          g.SetClip(caminho);
+          using (var pincel = new System.Drawing.Drawing2D.LinearGradientBrush(
+              rBarra2, Cor1, Cor2, 0f))
+            g.FillRectangle(pincel, rFill2);
+          // listras claras andando = animacao visivel de que esta trabalhando
+          int passo = Math.Max(10, (int)(14 * fs));
+          int desloc = (faseAnimacao * 3) % (passo * 2);
+          using (var pincel = new SolidBrush(Color.FromArgb(90, 255, 255, 255)))
+            for (int x = margem - passo * 2 + desloc; x < margem + larguraFill2; x += passo)
+              g.FillPolygon(pincel, new Point[] {
+                new Point(x, rBarra2.Bottom), new Point(x + passo / 2, rBarra2.Bottom),
+                new Point(x + passo, rBarra2.Top), new Point(x + passo / 2, rBarra2.Top) });
+          g.ResetClip();
+        }
+      } else if (NaFilaShaders) {
+        // na fila: ponto pulsante andando pela barra vazia
+        int passo = Math.Max(10, (int)(14 * fs));
+        int x = margem + (faseAnimacao * 4) % Math.Max(1, larguraTexto - passo);
+        using (var pincel = new SolidBrush(Tema.Dourado))
+          g.FillEllipse(pincel, x, rBarra2.Y + 1, barraH2 - 2, barraH2 - 2);
+      }
+      string rotuloComp;
+      if (NaFilaShaders) rotuloComp = "⏳ shaders na fila para compilar";
+      else if (CompTotal > 0 && CompFeitos >= 0) {
+        double pct = 100.0 * CompFeitos / CompTotal;
+        rotuloComp = "⚙ compilando shaders " +
+          CompFeitos.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("pt-BR")) +
+          " de " + CompTotal.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("pt-BR")) +
+          " · faltam " + Math.Max(0, CompTotal - CompFeitos).ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("pt-BR")) +
+          " · " + pct.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture).Replace(".", ",") + "%";
+      } else {
+        string decorrido = CompInicio == DateTime.MinValue ? ""
+          : " · há " + (int)(DateTime.Now - CompInicio).TotalMinutes + " min";
+        rotuloComp = "⚙ compilando shaders..." + decorrido;
+      }
+      Texto(g, rotuloComp, 9, true, Color.FromArgb(255, 214, 0),
+        margem, yStatus, larguraTexto, 20 * fs, fs, false);
+    } else if (!string.IsNullOrEmpty(ShaderTexto)) {
       Color corShader = ShaderOk == 1 ? Color.FromArgb(80, 220, 140)
         : ShaderOk == 0 ? Color.FromArgb(255, 176, 66) : Tema.Suave;
       Texto(g, ShaderTexto + (string.IsNullOrEmpty(TempoTexto) ? "" : "   ·   " + TempoTexto),
@@ -989,6 +1063,11 @@ class Launcher : Form {
   Dictionary<string, BotaoPilula> botaoUpdate = new Dictionary<string, BotaoPilula>();
   JanelaProgresso janelaShaders;
   Process processoShaders;
+  // progresso da compilacao p/ animacao no card (25/12 16h40)
+  string compilandoNome;
+  long compilandoFeitos = -1, compilandoTotal = -1;
+  DateTime compilandoInicio = DateTime.MinValue;
+  System.Windows.Forms.Timer relogioCardsShaders;
   bool shadersCancelado;
   // ordem dos cards (indices em Nomes), arrastando; salva na config
   List<int> ordemCards = new List<int> { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
@@ -1586,6 +1665,51 @@ class Launcher : Form {
     Config.Extra["tempoLogs"] = "1";
     try { Config.Salvar(); } catch { }
   }
+  // Le o progresso real da compilacao: do processo que o proprio launcher
+  // disparou (LerSaidaShaders) ou de compilacao externa pelo log oficial
+  // do port (ex.: prepare-shaders rodando fora do launcher).
+  void AtualizarCardsCompilacao() {
+    string nomeAtual = compilandoNome;
+    long feitos = compilandoFeitos, total = compilandoTotal;
+    DateTime inicio = compilandoInicio;
+    if (nomeAtual == null) {
+      // compilacao externa: processo do port + log de progresso recente
+      try {
+        bool vodkaRodando = Process.GetProcessesByName("vodka").Length > 0;
+        if (vodkaRodando) {
+          string[] logs = {
+            Caminhos.AppData + @"\app.vglalala.vodka-rdna\logs\prepare-shaders-25dez.log",
+            Caminhos.AppData + @"\app.vglalala.vodka-rdna\logs\prepare-shaders.log" };
+          foreach (string arq in logs) {
+            if (!File.Exists(arq)) continue;
+            if ((DateTime.Now - File.GetLastWriteTime(arq)).TotalMinutes > 10) continue;
+            string txt = "";
+            using (var fs2 = new FileStream(arq, FileMode.Open, FileAccess.Read,
+                FileShare.ReadWrite)) {
+              long ini = Math.Max(0, fs2.Length - 65536);
+              fs2.Seek(ini, SeekOrigin.Begin);
+              txt = new StreamReader(fs2).ReadToEnd();
+            }
+            var ms = Regex.Matches(txt, @"PIPELINE_PROGRESS\s+(\d+)\s*/\s*(\d+)");
+            if (ms.Count > 0) {
+              nomeAtual = "VODKA-RDNA";
+              feitos = long.Parse(ms[ms.Count - 1].Groups[1].Value);
+              total = long.Parse(ms[ms.Count - 1].Groups[2].Value);
+              inicio = File.GetCreationTime(arq);
+              break;
+            }
+          }
+        }
+      } catch { }
+    }
+    for (int i = 0; i < Nomes.Length; i++) {
+      if (cards[i] == null) continue;
+      bool ehAtual = nomeAtual != null && Nomes[i] == nomeAtual;
+      bool naFila = filaShaders != null && filaShaders.Contains(Nomes[i]);
+      cards[i].DefinirCompilacao(ehAtual, naFila && !ehAtual,
+        ehAtual ? feitos : -1, ehAtual ? total : -1, inicio);
+    }
+  }
   void AtualizarCardsInfo() {
     string[] versoesAtuais = Versoes();
     for (int i = 0; i < Nomes.Length; i++) {
@@ -1615,6 +1739,13 @@ class Launcher : Form {
         cards[i].Selo = "⚠ FORA DO PORTWATCH · SEM UPDATE HÁ " + diasMorto + " DIAS";
       cards[i].Invalidate();
     }
+    if (relogioCardsShaders == null) {
+      relogioCardsShaders = new System.Windows.Forms.Timer();
+      relogioCardsShaders.Interval = 1000;
+      relogioCardsShaders.Tick += (s2, e2) => AtualizarCardsCompilacao();
+      relogioCardsShaders.Start();
+    }
+    AtualizarCardsCompilacao();
     if (rotuloDisco != null)
       rotuloDisco.Text = "Espaço livre: C: " +
         Util.FormatarBytes(Util.EspacoLivre(@"C:\")) + "   ·   D: " +
@@ -3470,6 +3601,8 @@ class Launcher : Form {
     } catch { }
     var janela = new JanelaProgresso(nome, cacheDir);
     janelaShaders = janela;
+    compilandoNome = nome; compilandoFeitos = -1; compilandoTotal = -1;
+    compilandoInicio = DateTime.Now; AtualizarCardsCompilacao();
     shadersCancelado = false;
     janela.AoCancelar = () => CancelarShaders(nome);
     janela.FormClosed += (s, e) => { if (janelaShaders == janela) janelaShaders = null; };
@@ -3507,6 +3640,7 @@ class Launcher : Form {
       bool cancelado = shadersCancelado;
       lock (travaLog) { if (log != null) { try { log.Flush(); log.Close(); } catch { } } }
       processoShaders = null;
+      compilandoNome = null; compilandoFeitos = -1; compilandoTotal = -1;
       TimeSpan dur = DateTime.Now - comeco;
       string tempo = ((int)dur.TotalMinutes) + " min " + dur.Seconds + " s";
       if (cancelado) {
@@ -3560,7 +3694,7 @@ class Launcher : Form {
           if (log != null) { try { log.WriteLine(limpa); log.Flush(); } catch { } }
         }
         var mp = Regex.Match(limpa,
-          @"\b(READING|PROGRESS|COMPILING|BUILDING)\s+(\d+)\s*/\s*(\d+)",
+          @"\b(READING|PIPELINE_PROGRESS|PROGRESS|COMPILING|BUILDING)\s+(\d+)\s*/\s*(\d+)",
           RegexOptions.IgnoreCase);
         if (mp.Success) {
           int feito = int.Parse(mp.Groups[2].Value);
@@ -3568,6 +3702,7 @@ class Launcher : Form {
           int porcento = (int)(100L * feito / total);
           string fase = mp.Groups[1].Value.ToUpperInvariant() == "READING"
             ? "Lendo os shaders do jogo" : "Compilando shaders e pipelines";
+          compilandoFeitos = feito; compilandoTotal = total;
           janela.Progresso(fase + ": " + feito + "/" + total +
             " (" + porcento + "%)", porcento);
           janela.Linha(mp.Groups[1].Value.ToUpperInvariant() + " " +
