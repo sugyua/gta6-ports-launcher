@@ -6,20 +6,20 @@ Launcher pessoal para abrir, configurar, atualizar e gerenciar os ports comunit�
 
 ## Ports suportados (10)
 
-Lista montada pelo ranking do [PortWatch](https://portwatch-vi.xyz) (24/12/2026), só ports que rodam em **Windows com AMD**:
+Lista montada pelo ranking do [PortWatch](https://portwatch-vi.xyz) (25/12/2026), só ports que rodam em **Windows com AMD**:
 
-- VIctory Bogdy — PortWatch #2
-- larp-more-better — PortWatch #3
-- VODKA-RDNA (AMD) — PortWatch #5
-- DarlingLucia — PortWatch #6
-- Kelvaroq — PortWatch #7
-- Clancy — PortWatch #9
-- LarpCity — em teste no PortWatch (sem nota completa)
-- Kestrel-Next — em teste no PortWatch (sem nota completa)
-- Darner — em teste no PortWatch (sem nota completa)
-- VODKA (OG) — aposentado no PortWatch, mas ainda recebendo atualizações
+- Darner — PortWatch #2 (95,3%)
+- VIctory Bogdy — PortWatch #3 (94,8%)
+- Coroq — PortWatch #4 (93,5%)
+- Yotikz — PortWatch #5 (93,2%)
+- larp-more-better — PortWatch #6 (92,9%)
+- VODKA-RDNA (AMD) — PortWatch #7 (90,6%)
+- Clancy — PortWatch #8 (88,5%)
+- Kelvaroq — PortWatch #9 (86,8%)
+- LarpCity — em teste no PortWatch (sem nota completa; a build antiga cnf/LarpCity é a #10)
+- DarlingLucia — PortWatch #11 (nota caiu para 27%)
 
-Fora da lista: **PengVIn** (#1, só Linux), **tequila** (#4, só NVIDIA RTX) e **larp-amd** (aposentado no PortWatch e sem atualização há mais de 3 dias — caiu na regra abaixo e saiu do launcher; a pasta dele não é apagada sozinha). O **ReVive** fica de reserva conhecida: entra no lugar do primeiro port que sair pela regra abaixo.
+Fora da lista: **PengVIn** (#1, só Linux), **VODKA (OG)** (aposentado no PortWatch e descontinuado em 24/12), **Kestrel-Next** (em teste, fora do top 10) e **larp-amd** (aposentado e sem atualização há mais de 3 dias). As pastas dos que saíram não são apagadas sozinhas. O **ReVive** fica de reserva conhecida: entra no lugar do primeiro port que sair pela regra abaixo.
 
 ## Funções
 
