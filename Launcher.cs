@@ -1076,6 +1076,8 @@ class Launcher : Form {
   Label rotuloDisco;
   BotaoPilula botaoAvisos;
   BotaoPilula botaoAtualizarTodos;
+  BotaoPilula botaoCompilarTodos;
+  int shadersPendentesCompilar = -1; // -1 ainda nao conferido
   int updatesPendentes = -1; // -1 verificando, 0 nenhum, >0 quantos
   bool verificacaoIncompleta = false;
   bool verificandoAtualizacoes = false;
@@ -1746,6 +1748,9 @@ class Launcher : Form {
       relogioCardsShaders.Start();
     }
     AtualizarCardsCompilacao();
+    List<string> puladosBotao;
+    shadersPendentesCompilar = FilaCompilarTodos(out puladosBotao).Count;
+    AtualizarBotaoCompilarTodos();
     if (rotuloDisco != null)
       rotuloDisco.Text = "Espaço livre: C: " +
         Util.FormatarBytes(Util.EspacoLivre(@"C:\")) + "   ·   D: " +
@@ -1910,7 +1915,9 @@ class Launcher : Form {
       try { Config.Salvar(); } catch { }
       Log("PortWatch atualizado (dado de " + dataTexto + ").");
       portWatchPronto = true;
-      BeginInvoke(new Action(AtualizarCardsInfo));
+      BeginInvoke(new Action(() => {
+        AtualizarCardsInfo(); AtualizarBotaoCompilarTodos();
+      }));
       BeginInvoke(new Action(VerificarPortsMortos));
     } catch (Exception ex) {
       Log("PortWatch: nao consegui buscar (" + MensagemAmigavel(ex) +
@@ -2654,6 +2661,16 @@ class Launcher : Form {
     atualizarTodos.Click += (s, e) => ClicarAtualizarTodos();
     p.Controls.Add(atualizarTodos);
     AtualizarBotaoAtualizarTodos();
+    // botao "Compilar todos" ao lado do "Atualizar todos" (pedido dele
+    // 25/12 18h32): mesma logica aceso/apagado, fila que ja existia
+    var compilarTodos = new BotaoPilula();
+    botaoCompilarTodos = compilarTodos;
+    compilarTodos.CorFundo = Tema.Roxo;
+    compilarTodos.Size = new Size(250, 46);
+    compilarTodos.Location = new Point(442, 30);
+    compilarTodos.Click += (s, e) => ClicarCompilarTodos();
+    p.Controls.Add(compilarTodos);
+    AtualizarBotaoCompilarTodos();
     string[] subs = {
       "o mais rápido medido no seu PC",
       "carregamento rápido · menu F1",
@@ -3460,6 +3477,75 @@ class Launcher : Form {
   //    Agora a saida e lida pelo launcher, com progresso, erro visivel,
   //    log salvo e cancelamento; nada roda escondido.
   void PrepararShaders(string nome) { PrepararShaders(nome, true); }
+  // ports com mecanismo oficial de preparar shaders antes de jogar
+  // (os outros compilam na 1a abertura; Coroq/Kelvaroq tem CLI oficial,
+  // mas a biblioteca esta vazia ate adicionar o jogo na 1a abertura)
+  static readonly string[] PortsCompilaveis = { "Bogdy", "VODKA-RDNA" };
+  List<string> FilaCompilarTodos(out List<string> pulados) {
+    var fila = new List<string>();
+    pulados = new List<string>();
+    foreach (string nome in Ativos()) {
+      string texto, faltando;
+      int status = StatusShaders(nome, out texto);
+      if (!PastaOk(nome, out faltando))
+        pulados.Add(nome + " (não instalado)");
+      else if (status == 1) pulados.Add(nome + " (já pronto)");
+      else if (Array.IndexOf(PortsCompilaveis, nome) >= 0) fila.Add(nome);
+      else if (nome == "Coroq" || nome == "Kelvaroq")
+        pulados.Add(nome + " (biblioteca vazia: adicionar o jogo na 1ª abertura)");
+      else pulados.Add(nome + " (compila na 1ª abertura)");
+    }
+    return fila;
+  }
+  // Botao "Compilar todos": espelha o "Atualizar todos" - apagado
+  // durante a compilacao e quando nao ha nada compilavel faltando;
+  // aceso em roxo, com a quantidade, quando ha o que compilar.
+  void AtualizarBotaoCompilarTodos() {
+    if (botaoCompilarTodos == null) return;
+    if (InvokeRequired) {
+      if (IsHandleCreated)
+        BeginInvoke(new Action(AtualizarBotaoCompilarTodos));
+      return;
+    }
+    bool compilando = compilandoNome != null ||
+      (janelaShaders != null && !janelaShaders.IsDisposed) ||
+      filaShaders.Count > 0;
+    if (compilando) {
+      botaoCompilarTodos.Text = "⚙  Compilando shaders...";
+      botaoCompilarTodos.Apagado = true;
+    } else if (shadersPendentesCompilar > 0) {
+      botaoCompilarTodos.Text = shadersPendentesCompilar == 1
+        ? "⚙  Compilar todos (1 port)"
+        : "⚙  Compilar todos (" + shadersPendentesCompilar + " ports)";
+      botaoCompilarTodos.Apagado = false;
+      botaoCompilarTodos.CorFundo = Tema.Roxo;
+    } else {
+      botaoCompilarTodos.Text = "✓  Shaders prontos";
+      botaoCompilarTodos.Apagado = true;
+    }
+    botaoCompilarTodos.Cursor = botaoCompilarTodos.Apagado
+      ? Cursors.Default : Cursors.Hand;
+    botaoCompilarTodos.Invalidate();
+  }
+  void ClicarCompilarTodos() {
+    if (janelaShaders != null && !janelaShaders.IsDisposed) {
+      janelaShaders.TrazerParaFrente();
+      return;
+    }
+    List<string> pulados;
+    var fila = FilaCompilarTodos(out pulados);
+    shadersPendentesCompilar = fila.Count;
+    AtualizarBotaoCompilarTodos();
+    if (fila.Count == 0) {
+      MessageBox.Show(
+        "Nada para compilar agora: os ports com mecanismo oficial já " +
+        "estão com os shaders prontos.\r\n\r\nPulados: " +
+        (pulados.Count == 0 ? "nenhum" : string.Join(", ", pulados.ToArray())),
+        "Compilar todos");
+      return;
+    }
+    CompilarShadersTodos();
+  }
   // compila todos os que tem mecanismo oficial, em fila, um por vez;
   // quem ja esta pronto e pulado; Clancy/LMB compilam na 1a abertura
   void CompilarShadersTodos() {
@@ -3473,21 +3559,13 @@ class Launcher : Form {
         "GTA 6 - Ports");
       return;
     }
-    var fila = new List<string>();
-    var pulados = new List<string>();
-    foreach (string nome in new[] { "Bogdy", "VODKA-RDNA" }) {
-      string texto;
-      int status = StatusShaders(nome, out texto);
-      string faltando;
-      if (!PastaOk(nome, out faltando)) pulados.Add(nome + " (não instalado)");
-      else if (status == 1) pulados.Add(nome + " (já pronto)");
-      else fila.Add(nome);
-    }
+    List<string> pulados;
+    var fila = FilaCompilarTodos(out pulados);
     var resposta = MessageBox.Show(
       "Compilar shaders em fila?\r\n\r\n" +
       "Entram na fila: " + (fila.Count == 0 ? "nenhum" : string.Join(", ", fila.ToArray())) + "\r\n" +
       "Pulados: " + (pulados.Count == 0 ? "nenhum" : string.Join(", ", pulados.ToArray())) + "\r\n" +
-      "Os outros ports compilam na 1ª abertura (sem mecanismo oficial de preparar antes).\r\n\r\n" +
+      "Quem compila na 1ª abertura ou está com a biblioteca vazia é pulado, sem fingir compilação.\r\n\r\n" +
       "Pode demorar vários minutos por port; dá para cancelar na janela.",
       "Compilar shaders de todos", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
     if (resposta != DialogResult.Yes) return;
@@ -3498,6 +3576,7 @@ class Launcher : Form {
     }
     filaShaders = fila;
     filaCancelada = false;
+    AtualizarBotaoCompilarTodos();
     Log("Shaders: fila com " + string.Join(", ", fila.ToArray()) + ".");
     ProximoDaFilaShaders();
   }
@@ -3505,6 +3584,7 @@ class Launcher : Form {
     if (filaCancelada || filaShaders.Count == 0) {
       if (!filaCancelada) Log("Shaders: fila terminada.");
       AtualizarCardsInfo();
+      AtualizarBotaoCompilarTodos();
       return;
     }
     string nome = filaShaders[0];
@@ -3603,6 +3683,7 @@ class Launcher : Form {
     janelaShaders = janela;
     compilandoNome = nome; compilandoFeitos = -1; compilandoTotal = -1;
     compilandoInicio = DateTime.Now; AtualizarCardsCompilacao();
+    AtualizarBotaoCompilarTodos();
     shadersCancelado = false;
     janela.AoCancelar = () => CancelarShaders(nome);
     janela.FormClosed += (s, e) => { if (janelaShaders == janela) janelaShaders = null; };
@@ -3655,7 +3736,9 @@ class Launcher : Form {
         Log(nome + ": preparacao de shaders FALHOU (codigo " + codigo + ") apos " +
           tempo + ". Log: " + logArquivo);
       }
-      BeginInvoke(new Action(AtualizarCardsInfo));
+      BeginInvoke(new Action(() => {
+        AtualizarCardsInfo(); AtualizarBotaoCompilarTodos();
+      }));
       if (aoTerminarShaders != null && !cancelado) {
         var callback = aoTerminarShaders;
         aoTerminarShaders = null;
@@ -4560,6 +4643,9 @@ class Launcher : Form {
     var atualizarTodos = filhos[2];
     atualizarTodos.Size = new Size(Limitar((int)(300 * fs), 260, 360), Limitar((int)(46 * fs), 42, 56));
     atualizarTodos.Location = new Point(conteudoW - m - atualizarTodos.Width, 28);
+    var compilarTodos = filhos[3];
+    compilarTodos.Size = new Size(Limitar((int)(250 * fs), 215, 300), atualizarTodos.Height);
+    compilarTodos.Location = new Point(atualizarTodos.Left - 16 - compilarTodos.Width, 28);
     var ativosLayout = Ativos();
     int totalCards = ativosLayout.Count;
     // ultrawide maximizado: 5x2; 1920: 4 colunas; normal: 3 com rolagem
