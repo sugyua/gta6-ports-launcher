@@ -60,3 +60,5 @@ C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /target:winexe /out:GTA6
 ```
 
 Na primeira abertura, confira a aba **Pastas** e ajuste os caminhos do seu PC.
+
+- **Compilando shaders no card**: durante a compilação, o card do port mostra barra animada com a contagem real (X de Y shaders, quantos faltam e a porcentagem); port na fila mostra "na fila".
