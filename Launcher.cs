@@ -30,6 +30,8 @@ static class Config {
     { "LarpCity", @"D:\Games\GTA6\larpcity" },
     { "Kestrel-Next", @"D:\Games\GTA6\kestrel-next" },
     { "Darner", @"D:\Games\GTA6\darner" },
+    { "Coroq", @"D:\Games\GTA6\coroq" },
+    { "Yotikz", @"D:\Games\GTA6\yotikz" },
     // reserva: so entra no lugar de um port que o Marcio mandar apagar
     { "ReVive", @"D:\Games\GTA6\revive" }
   };
@@ -109,6 +111,9 @@ static class Caminhos {
   public static string KestrelDir { get { return Config.Pastas["Kestrel-Next"]; } }
   public static string DarnerDir { get { return Config.Pastas["Darner"]; } }
   public static string ReviveDir { get { return Config.Pastas["ReVive"]; } }
+  public static string CoroqDir { get { return Config.Pastas["Coroq"]; } }
+  public static string YotikzDir { get { return Config.Pastas["Yotikz"]; } }
+  public static string CoroqJson { get { return AppData + @"\Coroq\graphics.json"; } }
   public static string ClancyIni { get { return ClancyDir + @"\launcher.ini"; } }
   public static string ClancySettings { get { return ClancyDir + @"\data\7952987A\settings.ini"; } }
   public static string VodkaJson { get { return AppData + @"\app.vglalala.vodka-rdna\launcher-config.json"; } }
@@ -127,7 +132,7 @@ static class Util {
     string[] nomes = { "game_scarlett_master", "clancy", "vodka", "victory-amd",
       "larp", "larp-launcher", "vodka-launcher", "darner", "kelvaroq-engine",
       "Kelvaroq", "kestrel-next", "DarlingLucia", "larpcity-launcher",
-      "revive", "revive-runtime" };
+      "revive", "revive-runtime", "coroq", "coroq-desktop", "yotikz", "Yotikz" };
     foreach (string n in nomes) {
       try { if (Process.GetProcessesByName(n).Length > 0) return true; } catch { }
     }
@@ -946,9 +951,12 @@ class JanelaProgresso : Form {
 class Launcher : Form {
   // 10 ativos + ReVive de reserva (oculto ate entrar no lugar de um
   // port apagado pela regra dos 3 dias fora do PortWatch)
+  // top 10 de 25/12/2026: entraram Coroq (#4) e Yotikz (#5);
+  // sairam VODKA (OG) (aposentado, descontinuado em 24/12) e
+  // Kestrel-Next (em teste, fora do top 10). Pastas ficam no disco.
   static readonly string[] Nomes = { "Clancy", "Bogdy", "VODKA-RDNA",
-    "VODKA (OG)", "larp-more-better", "DarlingLucia", "Kelvaroq",
-    "LarpCity", "Kestrel-Next", "Darner", "ReVive" };
+    "Coroq", "larp-more-better", "DarlingLucia", "Kelvaroq",
+    "LarpCity", "Yotikz", "Darner", "ReVive" };
   CardPort[] cards = new CardPort[Nomes.Length];
   List<string> Ocultos() {
     string salvo;
@@ -1050,8 +1058,13 @@ class Launcher : Form {
   }
   // Kestrel/Darner/ReVive nao trazem arquivo de versao legivel: o
   // launcher grava VERSION.txt na pasta ao instalar/atualizar
-  string VersaoKestrel() {
-    return VersaoArquivo(Caminhos.KestrelDir + @"\VERSION.txt", @"(.+)");
+  string VersaoCoroq() {
+    return VersaoArquivo(Caminhos.CoroqDir + @"\RELEASE_NOTES.md",
+      @"Coroq\s+([\w.-]+)");
+  }
+  string VersaoYotikz() {
+    return VersaoArquivo(Caminhos.YotikzDir + @"\README.md",
+      @"What's new in v([\w.-]+)");
   }
   string VersaoDarner() {
     return VersaoArquivo(Caminhos.DarnerDir + @"\VERSION.txt", @"(.+)");
@@ -1088,8 +1101,8 @@ class Launcher : Form {
   }
   string[] Versoes() {
     return new[] { VersaoClancy(), VersaoBogdy(), VersaoVodka(),
-      VersaoVodkaOg(), VersaoLmb(), VersaoDarling(), VersaoKelvaroq(),
-      VersaoLarpCity(), VersaoKestrel(), VersaoDarner(), VersaoRevive() };
+      VersaoCoroq(), VersaoLmb(), VersaoDarling(), VersaoKelvaroq(),
+      VersaoLarpCity(), VersaoYotikz(), VersaoDarner(), VersaoRevive() };
   }
   string VersaoDe(string nome) {
     int i = Array.IndexOf(Nomes, nome);
@@ -1228,11 +1241,11 @@ class Launcher : Form {
     if (nome == "Clancy") return Caminhos.ClancyDir + @"\Clancy Launcher.exe";
     if (nome == "Bogdy") return Caminhos.BogdyDir + @"\victory-amd.exe";
     if (nome == "larp-more-better") return Caminhos.LmbDir + @"\larp-launcher.exe";
-    if (nome == "VODKA (OG)") return Caminhos.VodkaOgDir + @"\vodka.exe";
+    if (nome == "Coroq") return Caminhos.CoroqDir + @"\Coroq.exe";
     if (nome == "DarlingLucia") return Caminhos.DarlingDir + @"\DarlingLucia Launcher.exe";
     if (nome == "Kelvaroq") return Caminhos.KelvaroqDir + @"\Kelvaroq.exe";
     if (nome == "LarpCity") return Caminhos.LarpCityDir + @"\bin\larp.exe";
-    if (nome == "Kestrel-Next") return Caminhos.KestrelDir + @"\bin\kestrel-next.exe";
+    if (nome == "Yotikz") return Caminhos.YotikzDir + @"\Yotikz.exe";
     if (nome == "Darner") return Caminhos.JogoDir + @"\darner.exe";
     if (nome == "ReVive") {
       string runtime = Caminhos.ReviveDir + @"\revive-runtime.exe";
@@ -1246,14 +1259,12 @@ class Launcher : Form {
     if (nome == "DarlingLucia") return Caminhos.LocalAppData + @"\DarlingLucia\Cache";
     if (nome == "Kelvaroq") return Caminhos.KelvaroqDir + @"\cache";
     if (nome == "LarpCity") return Caminhos.LarpCityDir + @"\cache";
-    if (nome == "Kestrel-Next") return Caminhos.KestrelDir + @"\cache";
+    if (nome == "Coroq") return Caminhos.LocalAppData + @"\Coroq\cache";
+    if (nome == "Yotikz") return Caminhos.YotikzDir + @"\cache";
     if (nome == "Darner") return Caminhos.LocalAppData + @"\darner\cache-next";
     if (nome == "ReVive") return Caminhos.ReviveDir + @"\cache";
     if (nome == "larp-more-better")
       return Caminhos.LocalAppData + @"\larp-more-better\cache-v080-a";
-    if (nome == "VODKA (OG)")
-      return LerCaminhoJson(Caminhos.VodkaOgJson, "cacheDir",
-        Caminhos.AppData + @"\app.skuza.vodka\cache");
     return LerCaminhoJson(Caminhos.VodkaJson, "cacheDir",
       Caminhos.AppData + @"\app.vglalala.vodka-rdna\cache");
   }
@@ -1268,7 +1279,7 @@ class Launcher : Form {
     // sem mecanismo oficial de preparar antes: compila na 1a abertura
     bool semPreparo = nome == "Clancy" || nome == "larp-more-better" ||
       nome == "DarlingLucia" || nome == "Kelvaroq" || nome == "LarpCity" ||
-      nome == "Kestrel-Next" || nome == "Darner" || nome == "ReVive";
+      nome == "Coroq" || nome == "Yotikz" || nome == "Darner" || nome == "ReVive";
     bool pronto = arquivos >= 5 && (cacheNovo >= exeNovo.AddDays(-1) || semPreparo);
     if (pronto) { texto = "✓ shaders prontos"; return 1; }
     if (semPreparo) {
@@ -1293,8 +1304,9 @@ class Launcher : Form {
     }
     if (nome == "VODKA-RDNA") return new[] {
       Caminhos.AppData + @"\app.vglalala.vodka-rdna\logs\launcher.log" };
-    if (nome == "VODKA (OG)") return new[] {
-      Caminhos.AppData + @"\app.skuza.vodka\logs\launcher.log" };
+    if (nome == "Coroq") return new[] {
+      Caminhos.AppData + @"\Coroq\logs\play.log.err",
+      Caminhos.AppData + @"\Coroq\logs\play.log" };
     if (nome == "DarlingLucia") return new[] {
       Caminhos.DarlingDir + @"\logs\play.log.err",
       Caminhos.DarlingDir + @"\logs\play.log",
@@ -1307,9 +1319,9 @@ class Launcher : Form {
     if (nome == "LarpCity") return new[] {
       Caminhos.LarpCityDir + @"\logs\play.log.err",
       Caminhos.LarpCityDir + @"\logs\play.log" };
-    if (nome == "Kestrel-Next") return new[] {
-      Caminhos.KestrelDir + @"\logs\play.log.err",
-      Caminhos.KestrelDir + @"\logs\play.log" };
+    if (nome == "Yotikz") return new[] {
+      Caminhos.YotikzDir + @"\logs\play.log.err",
+      Caminhos.YotikzDir + @"\logs\play.log" };
     if (nome == "Darner") {
       var lista = new List<string>();
       try {
@@ -1745,9 +1757,9 @@ class Launcher : Form {
       var ids = new Dictionary<string, string> {
         { "Clancy", "clancy-larp" }, { "Bogdy", "victory-bogdy" },
         { "VODKA-RDNA", "vodka-rdna" },
-        { "VODKA (OG)", "vodka" }, { "larp-more-better", "larp-more-better" },
+        { "Coroq", "coroq" }, { "larp-more-better", "larp-more-better" },
         { "DarlingLucia", "darlinglucia" }, { "Kelvaroq", "kelvaroq" },
-        { "LarpCity", "larpcity" }, { "Kestrel-Next", "kestrel-next" },
+        { "LarpCity", "larpcity" }, { "Yotikz", "yotikz" },
         { "Darner", "darner" }, { "ReVive", "victoryx" } };
       foreach (var kv in ids) {
         int posicao = builds.FindIndex(b => b[0] == kv.Value);
@@ -1862,7 +1874,7 @@ class Launcher : Form {
   string[] DadosDoPort(string nome) {
     if (nome == "Bogdy") return new[] { Caminhos.LocalAppData + @"\VIctoryBogdy" };
     if (nome == "VODKA-RDNA") return new[] { Caminhos.AppData + @"\app.vglalala.vodka-rdna" };
-    if (nome == "VODKA (OG)") return new[] { Caminhos.AppData + @"\app.skuza.vodka" };
+    if (nome == "Coroq") return new[] { Caminhos.AppData + @"\Coroq", Caminhos.LocalAppData + @"\Coroq" };
     if (nome == "DarlingLucia") return new[] { Caminhos.LocalAppData + @"\DarlingLucia" };
     if (nome == "Kelvaroq") return new[] { Caminhos.AppData + @"\Kelvaroq" };
     if (nome == "Darner") return new[] { Caminhos.LocalAppData + @"\darner" };
@@ -2298,8 +2310,8 @@ class Launcher : Form {
       valores["Versao do FSR FG"] = "default"; // a mais nova do driver
       valores["Limite de FPS"] = "60";
     }
-    if (port == "Kestrel-Next")
-      valores["Detalhe de textura"] = preset == "Qualidade" ? "full" : "1 down";
+    if (port == "Coroq")
+      valores["Textura (0=full, 1=abaixo)"] = preset == "Qualidade" ? "0" : "1";
     int aplicados = 0;
     foreach (Campo c in camposPorPort[port]) {
       string valor;
@@ -2329,12 +2341,12 @@ class Launcher : Form {
       { "Clancy", Caminhos.ClancyDir + @"\data\7952987A\saves" },
       { "Bogdy", Caminhos.LocalAppData + @"\VIctoryBogdy\data\7952987A\saves" },
       { "VODKA-RDNA", Caminhos.JogoDir + @"\data\7952987A\saves" },
-      { "VODKA (OG)", Caminhos.VodkaOgDir + @"\data\7952987A\saves" },
+      { "Coroq", Caminhos.CoroqDir + @"\data\7952987A\saves" },
       { "larp-more-better", Caminhos.LmbDir + @"\data\7952987A\saves" },
       { "DarlingLucia", Caminhos.LocalAppData + @"\DarlingLucia\data\7952987A\saves" },
       { "Kelvaroq", Caminhos.KelvaroqDir + @"\data\7952987A\saves" },
       { "LarpCity", Caminhos.LarpCityDir + @"\data\7952987A\saves" },
-      { "Kestrel-Next", Caminhos.KestrelDir + @"\data\7952987A\saves" },
+      { "Yotikz", Caminhos.YotikzDir + @"\data\7952987A\saves" },
       { "Darner", Caminhos.LocalAppData + @"\darner\data\7952987A\saves" },
       { "ReVive", Caminhos.ReviveDir + @"\data\7952987A\saves" },
       { "save-mestre", Caminhos.JogoDir + @"\save-mestre\7952987A\saves" }
@@ -2515,12 +2527,12 @@ class Launcher : Form {
       "o mais rápido medido no seu PC",
       "carregamento rápido · menu F1",
       "Prepare Shaders após atualizar",
-      "AMD experimental · FSR",
+      "fork do Kelvaroq · FSR 4 · F10",
       "build única RX 6000+ · F10 / F9",
       "FSR 3 · perfil Auto por hardware",
       "AMD/NVIDIA/Intel · menu F10",
       "build AMD de teste · F9 / F10",
-      "FSR 4 + FG 2x · F10 / F9",
+      "PCs médios · FSR · F10",
       "FSR 4 · menu F1 · PRELOAD SHADERS",
       "reserva do ranking · F9 / F10"
     };
@@ -2544,12 +2556,12 @@ class Launcher : Form {
       (s, e) => AbrirPort("Clancy", Caminhos.ClancyDir + @"\Clancy Launcher.exe", Caminhos.ClancyDir, ""),
       (s, e) => AbrirPort("Bogdy", "cmd.exe", Caminhos.BogdyDir, @"/c """ + Caminhos.BogdyDir + @"\ABRIR-BOGDY.cmd"""),
       (s, e) => AbrirPort("VODKA-RDNA", Caminhos.VodkaDir + @"\vodka-launcher.exe", Caminhos.VodkaDir, ""),
-      (s, e) => AbrirPort("VODKA (OG)", Caminhos.VodkaOgDir + @"\vodka-launcher.exe", Caminhos.VodkaOgDir, ""),
+      (s, e) => AbrirPort("Coroq", Caminhos.CoroqDir + @"\Coroq.exe", Caminhos.CoroqDir, ""),
       (s, e) => AbrirPort("larp-more-better", Caminhos.LmbDir + @"\larp-launcher.exe", Caminhos.LmbDir, ""),
       (s, e) => AbrirPort("DarlingLucia", Caminhos.DarlingDir + @"\DarlingLucia Launcher.exe", Caminhos.DarlingDir, ""),
       (s, e) => AbrirPort("Kelvaroq", Caminhos.KelvaroqDir + @"\Kelvaroq.exe", Caminhos.KelvaroqDir, ""),
       (s, e) => AbrirPort("LarpCity", "cmd.exe", Caminhos.LarpCityDir, @"/c """ + Caminhos.LarpCityDir + @"\series-s.cmd"""),
-      (s, e) => AbrirPort("Kestrel-Next", "cmd.exe", Caminhos.KestrelDir, @"/c """ + Caminhos.KestrelDir + @"\start-kestrel-next.cmd"""),
+      (s, e) => AbrirPort("Yotikz", Caminhos.YotikzDir + @"\Yotikz.exe", Caminhos.YotikzDir, ""),
       (s, e) => AbrirPort("Darner", Caminhos.JogoDir + @"\darner.exe", Caminhos.JogoDir, ""),
       (s, e) => AbrirPort("ReVive", ExePort("ReVive"), Caminhos.ReviveDir, "")
     };
@@ -2756,18 +2768,22 @@ class Launcher : Form {
       lista.Add(new Campo("Pedestres", Caminhos.VodkaSettings, "crowd_density", densidades));
       lista.Add(new Campo("Transito", Caminhos.VodkaSettings, "traffic_density", densidades));
       lista.Add(new Campo("Distancia de desenho", Caminhos.VodkaSettings, "draw_scale", densidades));
-    } else if (port == "VODKA (OG)") {
-      lista.Add(new Campo("Console", Caminhos.VodkaOgJson, "console", new[] { "series-s", "series-x" }) { Json = true });
-      lista.Add(new Campo("Resolucao", Caminhos.VodkaOgJson, "resolution",
-        new[] { "default", "1920x1080", "2560x1440", "3440x1440" }) { Json = true });
-      lista.Add(new Campo("Ultrawide", Caminhos.VodkaOgJson, "ultrawide", new[] { "true", "false" }) { Json = true, JsonBool = true });
-      lista.Add(new Campo("VSync", Caminhos.VodkaOgJson, "vsync", new[] { "true", "false" }) { Json = true, JsonBool = true });
-      lista.Add(new Campo("Upscaler", Caminhos.VodkaOgSettings, "upscaler", new[] { "fsr", "xess" }));
-      lista.Add(new Campo("Gerador (FSR/XeSS)", Caminhos.VodkaOgSettings, "frame_generator", new[] { "fsr", "xess" }));
-      lista.Add(new Campo("Geracao de quadros", Caminhos.VodkaOgSettings, "frame_generation", new[] { "off", "2x" }));
-      lista.Add(new Campo("Pedestres", Caminhos.VodkaOgSettings, "crowd_density", densidades));
-      lista.Add(new Campo("Transito", Caminhos.VodkaOgSettings, "traffic_density", densidades));
-      lista.Add(new Campo("Distancia de desenho", Caminhos.VodkaOgSettings, "draw_scale", densidades));
+    } else if (port == "Coroq") {
+      // graphics.json dele (%APPDATA%\Coroq\graphics.json e o ponto de
+      // partida de um jogo novo; chaves documentadas em docs/settings.md)
+      string[] pct = { "20", "30", "40", "50", "75", "100" };
+      lista.Add(new Campo("Upscaler", Caminhos.CoroqJson, "upscaler", new[] { "fsr", "xess", "off" }) { Json = true });
+      lista.Add(new Campo("Versao do FSR", Caminhos.CoroqJson, "fsr_version", new[] { "4", "4-light", "3.1" }) { Json = true });
+      lista.Add(new Campo("Modo do upscaler", Caminhos.CoroqJson, "dlss_mode",
+        new[] { "quality", "balanced", "performance", "ultra_performance" }) { Json = true });
+      lista.Add(new Campo("Gerador (FSR/XeSS)", Caminhos.CoroqJson, "frame_generator", new[] { "fsr", "xess" }) { Json = true });
+      lista.Add(new Campo("Geracao de quadros", Caminhos.CoroqJson, "frame_generation", new[] { "off", "2x", "3x", "4x" }) { Json = true });
+      lista.Add(new Campo("Limite de FPS", Caminhos.CoroqJson, "frame_rate_cap", new[] { "30", "60", "120", "0" }) { Json = true, JsonBool = true });
+      lista.Add(new Campo("Ray tracing", Caminhos.CoroqJson, "ray_tracing_mode", new[] { "off", "dxr" }) { Json = true });
+      lista.Add(new Campo("Textura (0=full, 1=abaixo)", Caminhos.CoroqJson, "texture_detail", new[] { "0", "1", "2" }) { Json = true, JsonBool = true });
+      lista.Add(new Campo("Pedestres (%)", Caminhos.CoroqJson, "crowd_density", pct) { Json = true, JsonBool = true });
+      lista.Add(new Campo("Transito (%)", Caminhos.CoroqJson, "traffic_density", pct) { Json = true, JsonBool = true });
+      lista.Add(new Campo("Distancia de desenho (%)", Caminhos.CoroqJson, "draw_distance", pct) { Json = true, JsonBool = true });
     } else if (port == "larp-more-better") {
       lista.Add(new Campo("Console", Caminhos.LmbToml, "console", new[] { "series-s", "series-x" }) { Toml = true });
       lista.Add(new Campo("Resolucao", Caminhos.LmbToml, "resolution",
@@ -2796,20 +2812,8 @@ class Launcher : Form {
       lista.Add(new Campo("Limite de FPS", Caminhos.LarpCityOptions, "frame_rate", new[] { "30", "40", "60" }));
       lista.Add(new Campo("Versao do FSR FG", Caminhos.LarpCityOptions, "fsr_fg_version", new[] { "default", "3.1" }));
       lista.Add(new Campo("Orcamento de stream (MB)", Caminhos.LarpCityOptions, "stream_budget", new[] { "default", "2000", "3000" }));
-    } else if (port == "Kestrel-Next") {
-      lista.Add(new Campo("Resolucao", Caminhos.KestrelSettings, "resolution", resolucoes));
-      lista.Add(new Campo("Limite de FPS", Caminhos.KestrelSettings, "frame_rate", new[] { "30", "60", "120" }));
-      lista.Add(new Campo("Tela cheia sem borda", Caminhos.KestrelSettings, "borderless", new[] { "on", "off" }));
-      lista.Add(new Campo("Upscaler", Caminhos.KestrelSettings, "upscaler", new[] { "fsr", "xess", "off" }));
-      lista.Add(new Campo("Modo do upscaler", Caminhos.KestrelSettings, "upscaler_mode",
-        new[] { "ultra quality", "quality", "balanced", "performance", "ultra performance" }));
-      lista.Add(new Campo("Gerador (FSR/XeSS)", Caminhos.KestrelSettings, "frame_generator", new[] { "fsr", "xess" }));
-      lista.Add(new Campo("Geracao de quadros", Caminhos.KestrelSettings, "frame_generation", new[] { "off", "2x" }));
-      lista.Add(new Campo("Ray tracing", Caminhos.KestrelSettings, "ray_tracing", new[] { "off", "on" }));
-      lista.Add(new Campo("Detalhe de textura", Caminhos.KestrelSettings, "texture_detail",
-        new[] { "full", "1 down", "2 down" }));
     }
-    // DarlingLucia, Darner e ReVive: sem chave de config documentada
+    // DarlingLucia, Yotikz, Darner e ReVive: sem chave de config documentada
     // para mexer daqui; o painel explica onde fica (launcher/F1/F10),
     // sem inventar chave que o port nao expoe.
     return lista;
@@ -2874,7 +2878,13 @@ class Launcher : Form {
       if (port == "Kelvaroq")
         Rotulo(painel, "Tela já configurada em 3440x1440 ultrawide no graphics.json dele; menu F10 dentro do jogo também ajusta.",
           28, cy + 8, 9.5f, false, Tema.Suave);
-      if (port == "VODKA (OG)" || port == "larp-more-better")
+      if (port == "Yotikz")
+        Rotulo(painel, "Sem config editável documentada aqui: os ajustes ficam no launcher dele e no F10.\r\nNa 1ª abertura ele escolhe as configurações pelo seu PC (FSR e ultrawide incluídos).",
+          28, cy + 8, 9.5f, false, Tema.Suave);
+      if (port == "Coroq")
+        Rotulo(painel, "Estes campos gravam no graphics.json inicial dele; o F10 dentro do jogo ajusta o mesmo arquivo por jogo.",
+          28, cy + 8, 9.5f, false, Tema.Suave);
+      if (port == "larp-more-better")
         Rotulo(painel, "FSR: este port não tem seletor de versão; usa a do runtime dele (a mais nova que ele traz).",
           28, cy + 8, 9.5f, false, Tema.Suave);
     }
@@ -2945,7 +2955,7 @@ class Launcher : Form {
       bs.Location = new Point(572, 11);
       bool semPreparo = nome == "Clancy" || nome == "larp-more-better" ||
         nome == "DarlingLucia" || nome == "Kelvaroq" || nome == "LarpCity" ||
-        nome == "Kestrel-Next" || nome == "Darner" || nome == "ReVive";
+        nome == "Coroq" || nome == "Yotikz" || nome == "Darner" || nome == "ReVive";
       if (semPreparo) {
         bs.Text = "Shaders na 1ª abertura";
         bs.CorFundo = Color.FromArgb(60, 60, 74);
@@ -3154,12 +3164,12 @@ class Launcher : Form {
       { "Clancy", () => ReleaseGithub("ka1qux/clancy-larp", @"^Clancy-[\w.-]+\.zip$") },
       { "Bogdy", ReleaseBogdy },
       { "VODKA-RDNA", ReleaseVodkaRdna },
-      { "VODKA (OG)", ReleaseVodkaOg },
+      { "Coroq", () => ReleaseForgejo("https://git.gtahub.st", "InternalEXE/coroq", @"^Coroq-[\w.-]*windows-x64\.zip$") },
       { "larp-more-better", ReleaseLmb },
       { "DarlingLucia", () => ReleaseGithub("Praisser/DarlingLucia", @"Setup\.exe$") },
       { "Kelvaroq", () => ReleaseGithub("fablinoo/kelvaroq", @"^Kelvaroq-[\w.-]*windows[\w.-]*\.zip$") },
       { "LarpCity", () => ReleaseForgejo("https://git.larpcity.xyz", "larpcity/larp", @"windows-amd-FULL\.zip$") },
-      { "Kestrel-Next", () => ReleaseGithub("niansi12580/kestrel-next", @"^Kestrel-Next-[\w.-]*win64\.zip$") },
+      { "Yotikz", () => ReleaseGithub("Kosko4578/yotikz", @"^yotikz-[\w.-]*windows-x64\.zip$") },
       { "Darner", () => ReleaseForgejo("https://git.gtahub.st", "TrustNo1/Darner", @"^darner\.exe$") },
       { "ReVive", () => ReleaseGithub("VictoryX-dev/Revive", @"^ReVIve-AMD-dev-[\w.-]+\.zip$") }
     };
@@ -3334,7 +3344,7 @@ class Launcher : Form {
     }
     var fila = new List<string>();
     var pulados = new List<string>();
-    foreach (string nome in new[] { "Bogdy", "VODKA-RDNA", "VODKA (OG)" }) {
+    foreach (string nome in new[] { "Bogdy", "VODKA-RDNA" }) {
       string texto;
       int status = StatusShaders(nome, out texto);
       string faltando;
@@ -3420,10 +3430,9 @@ class Launcher : Form {
       psi.EnvironmentVariables["PATH"] = Caminhos.BogdyDir + "\\pwsh;" +
         Environment.GetEnvironmentVariable("PATH");
     } else {
-      bool og = nome == "VODKA (OG)";
-      string pasta = og ? Caminhos.VodkaOgDir : Caminhos.VodkaDir;
-      string json = og ? Caminhos.VodkaOgJson : Caminhos.VodkaJson;
-      string app = og ? @"\app.skuza.vodka" : @"\app.vglalala.vodka-rdna";
+      string pasta = Caminhos.VodkaDir;
+      string json = Caminhos.VodkaJson;
+      string app = @"\app.vglalala.vodka-rdna";
       cacheDir = LerCaminhoJson(json, "cacheDir", Caminhos.AppData + app + @"\cache");
       logArquivo = Caminhos.AppData + app + @"\logs\prepare-shaders.log";
       psi.FileName = pasta + @"\vodka.exe";
@@ -3668,14 +3677,12 @@ class Launcher : Form {
       ? new[] { "mods", "data", "ABRIR-BOGDY.cmd", "pwsh", "game-folder.txt" }
       : nome == "larp-more-better"
       ? new[] { "data", "lmb.toml" }
-      : nome == "VODKA (OG)"
+      : nome == "Coroq" || nome == "Yotikz"
       ? new[] { "mods", "data" }
       : nome == "Kelvaroq"
       ? new[] { "mods", "data" }
       : nome == "LarpCity"
       ? new[] { "data", "game-dir.txt", "options.ini" }
-      : nome == "Kestrel-Next"
-      ? new[] { "mods", "data", "game_dir.txt", "controls.ini" }
       : nome == "DarlingLucia" || nome == "ReVive"
       ? new[] { "mods", "data" }
       : nome == "Darner"
@@ -3770,7 +3777,7 @@ class Launcher : Form {
           entrada.ExtractToFile(destino, true);
         }
       }
-      if (nome == "Kestrel-Next" || nome == "ReVive")
+      if (nome == "ReVive")
         File.WriteAllText(Path.Combine(pasta, "VERSION.txt"), versao);
       if (nome == "Kelvaroq")
         // fix AMD do prebuilt oficial (amd-fps-fix.bat dele)
@@ -3991,8 +3998,10 @@ class Launcher : Form {
       Path.Combine(d, "Kelvaroq.exe"), Path.Combine(d, @"native\kelvaroq-engine.exe") };
     if (chave == "LarpCity") return new[] {
       Path.Combine(d, @"bin\larp.exe"), Path.Combine(d, "series-s.cmd") };
-    if (chave == "Kestrel-Next") return new[] {
-      Path.Combine(d, @"bin\kestrel-next.exe"), Path.Combine(d, "start-kestrel-next.cmd") };
+    if (chave == "Coroq") return new[] {
+      Path.Combine(d, "Coroq.exe"), Path.Combine(d, "RELEASE_NOTES.md") };
+    if (chave == "Yotikz") return new[] {
+      Path.Combine(d, "Yotikz.exe"), Path.Combine(d, @"bin\yotikz.exe") };
     if (chave == "Darner") return new[] {
       Path.Combine(d, "darner.exe"), Path.Combine(Caminhos.JogoDir, "darner.exe") };
     if (chave == "ReVive") return new[] { ExePort("ReVive") };
@@ -4136,15 +4145,15 @@ class Launcher : Form {
 
   string PastaMods(string port) {
     if (port == "Darner") return Caminhos.LocalAppData + @"\darner\mods";
+    if (port == "Coroq") return Caminhos.LocalAppData + @"\Coroq\mods";
     return Path.Combine(Config.Pastas[port], "mods");
   }
   bool PortTemMods(string port) {
-    // loader documentado: Clancy/Bogdy/VODKAs/Kelvaroq/Kestrel-Next e
-    // Darner (so com DARNER_MODS=1). LMB/DarlingLucia/LarpCity/ReVive:
-    // sem loader documentado, nao promete.
+    // loader documentado: Clancy/Bogdy/VODKA-RDNA/Kelvaroq/Coroq e
+    // Darner (so com DARNER_MODS=1). LMB/DarlingLucia/LarpCity/Yotikz/
+    // ReVive: sem loader documentado, nao promete.
     return port == "Clancy" || port == "Bogdy" || port == "VODKA-RDNA" ||
-      port == "VODKA (OG)" || port == "Kelvaroq" || port == "Kestrel-Next" ||
-      port == "Darner";
+      port == "Kelvaroq" || port == "Coroq" || port == "Darner";
   }
   Panel PaginaMods() {
     var p = new Panel();
@@ -4927,10 +4936,8 @@ static class ChecadorVersoes {
         { "VODKA-RDNA", new[] {
           "https://git.gtahub.st/api/v1/repos/VGLALALA/vodka-rdna/releases?limit=10",
           "https://api.github.com/repos/VGLALALA/vodka-rdna/releases?per_page=10" } },
-        { "VODKA (OG)", new[] {
-          "https://git.gtahub.st/api/v1/repos/github/git.vodka.build--skuza--vodka/releases?limit=10",
-          "https://git.gtahub.st/api/v1/repos/skuza/vodka/releases?limit=10",
-          "https://api.github.com/repos/skuza-oss/vodka/releases?per_page=10" } },
+        { "Coroq", new[] {
+          "https://git.gtahub.st/api/v1/repos/InternalEXE/coroq/releases?limit=10" } },
         { "larp-more-better", new[] {
           "https://git.gtahub.st/api/v1/repos/larp-more-better/larp-more-better/releases?limit=10" } },
         { "DarlingLucia", new[] {
@@ -4939,8 +4946,8 @@ static class ChecadorVersoes {
           "https://api.github.com/repos/fablinoo/kelvaroq/releases?per_page=10" } },
         { "LarpCity", new[] {
           "https://git.larpcity.xyz/api/v1/repos/larpcity/larp/releases?limit=10" } },
-        { "Kestrel-Next", new[] {
-          "https://api.github.com/repos/niansi12580/kestrel-next/releases?per_page=10" } },
+        { "Yotikz", new[] {
+          "https://api.github.com/repos/Kosko4578/yotikz/releases?per_page=10" } },
         { "Darner", new[] {
           "https://git.gtahub.st/api/v1/repos/TrustNo1/Darner/releases?limit=10" } },
         { "ReVive", new[] {
@@ -5031,12 +5038,21 @@ static class ChecadorVersoes {
           Caminhos.LarpCityDir + @"\BUILD.txt"), @"LarpCity\s+v([\w.-]+)");
         return m.Success ? m.Groups[1].Value.Replace("amd-", "") : "?";
       }
-      if (nome == "Kestrel-Next" || nome == "Darner" || nome == "ReVive") {
-        string pastaVersao = nome == "Kestrel-Next" ? Caminhos.KestrelDir
-          : nome == "Darner" ? Caminhos.DarnerDir : Caminhos.ReviveDir;
+      if (nome == "Coroq") {
+        var m = Regex.Match(File.ReadAllText(
+          Caminhos.CoroqDir + @"\RELEASE_NOTES.md"), @"Coroq\s+([\w.-]+)");
+        return m.Success ? m.Groups[1].Value : "?";
+      }
+      if (nome == "Yotikz") {
+        var m = Regex.Match(File.ReadAllText(
+          Caminhos.YotikzDir + @"\README.md"), @"What's new in v([\w.-]+)");
+        return m.Success ? m.Groups[1].Value : "?";
+      }
+      if (nome == "Darner" || nome == "ReVive") {
+        string pastaVersao = nome == "Darner" ? Caminhos.DarnerDir : Caminhos.ReviveDir;
         return File.ReadAllText(pastaVersao + @"\VERSION.txt").Trim();
       }
-      string pasta = nome == "VODKA (OG)" ? Caminhos.VodkaOgDir : Caminhos.VodkaDir;
+      string pasta = Caminhos.VodkaDir;
       foreach (string l in File.ReadAllLines(pasta + @"\CHANGELOG.md")) {
         var m = Regex.Match(l, @"^##\s+([\d]+(?:\.[\d]+)*(?:-[\w.]+)?)");
         if (m.Success) {
