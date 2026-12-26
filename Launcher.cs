@@ -2927,7 +2927,7 @@ class Launcher : Form {
     };
     card.MouseCaptureChanged += (s, e) => {
       // perdeu a captura no meio (Alt+Tab etc.): cancela e volta pra grade
-      if (apertado && !card.Capture) { encerrar(); AplicarEscala(); }
+      if (arrastando && !card.Capture) { encerrar(); AplicarEscala(); }
     };
   }
   void MostrarFps() {
