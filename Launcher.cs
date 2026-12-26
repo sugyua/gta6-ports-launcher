@@ -201,6 +201,18 @@ static class Util {
     // JSON sem BOM: BOM quebra o launcher do VODKA
     File.WriteAllText(arquivo, txt, new UTF8Encoding(false));
   }
+  // WebClient padrao nao tem timeout: conexao travada pendurava a
+  // atualizacao pra sempre. Timeout aqui e de travamento (sem dados
+  // por 60s), nao do download inteiro - pacote grande e lento segue.
+  public class ClienteDownload : WebClient {
+    protected override WebRequest GetWebRequest(Uri uri) {
+      WebRequest pedido = base.GetWebRequest(uri);
+      pedido.Timeout = 30000;
+      var http = pedido as HttpWebRequest;
+      if (http != null) http.ReadWriteTimeout = 60000;
+      return pedido;
+    }
+  }
   public static string BaixarTexto(string url) {
     ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072; // TLS 1.2
     var pedido = (HttpWebRequest)WebRequest.Create(url);
@@ -1857,6 +1869,24 @@ class Launcher : Form {
   // todas as partes medidas, nota do Lab; guarda o ultimo dado bom
   void BuscarPortWatch() {
     try {
+      // cache com validade (25/12/2026): buscado ha menos de 30 min,
+      // usa o dado salvo e nao chama o site de novo
+      DateTime buscadoEm;
+      if (DateTime.TryParseExact(Config.ExtraDe("pw:buscadoEm", ""),
+            "yyyy-MM-dd HH:mm:ss",
+            System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out buscadoEm) &&
+          (DateTime.Now - buscadoEm).TotalMinutes < 30 &&
+          Config.ExtraDe("pw:Clancy", "") != "") {
+        Log("PortWatch: usando o dado salvo de " +
+          buscadoEm.ToString("HH:mm") + " (cache de 30 min).");
+        portWatchPronto = true;
+        BeginInvoke(new Action(() => {
+          AtualizarCardsInfo(); AtualizarBotaoCompilarTodos();
+        }));
+        BeginInvoke(new Action(VerificarPortsMortos));
+        return;
+      }
       string json = Util.BaixarTexto("https://portwatch-vi.xyz/data/community.json");
       string atualizado = Regex.Match(json, "\"updated\"\\s*:\\s*\"([^\"]+)\"").Groups[1].Value;
       DateTime quando;
@@ -1912,6 +1942,8 @@ class Launcher : Form {
         else
           Config.Extra["pw:" + kv.Key] = "fora|-|" + dataTexto + "|" + status;
       }
+      Config.Extra["pw:buscadoEm"] =
+        DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
       try { Config.Salvar(); } catch { }
       Log("PortWatch atualizado (dado de " + dataTexto + ").");
       portWatchPronto = true;
@@ -3856,15 +3888,15 @@ class Launcher : Form {
     string zip = Path.Combine(temp, pacoteExe ? "pacote.exe" : "pacote.zip");
     Log(nome + ": baixando versao " + versao + "...");
     ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072;
-    using (var wc = new WebClient()) {
+    using (var wc = new Util.ClienteDownload()) {
       wc.Headers.Add("User-Agent", "GTA6-Ports-Launcher");
       if (rel[1].Contains("|")) {
         // Bogdy: ZIP em partes, junta na ordem
         using (var saida = File.Create(zip)) {
           foreach (string parte in rel[1].Split('|')) {
             Log(nome + ": baixando parte " + parte.Substring(parte.LastIndexOf('/') + 1));
-            byte[] dados = wc.DownloadData(parte);
-            saida.Write(dados, 0, dados.Length);
+            using (var entrada = wc.OpenRead(parte))
+              entrada.CopyTo(saida);
           }
         }
       } else {
@@ -5179,33 +5211,48 @@ static class ChecadorVersoes {
       var ocultos = Config.Extra.TryGetValue("ocultos", out ocultosSalvo)
         ? new List<string>(ocultosSalvo.Split(','))
         : new List<string> { "ReVive" };
+      // fontes em paralelo (25/12/2026): sequencial, 11 ports com
+      // timeout de 20s podiam segurar a checagem por minutos se um
+      // site estivesse lento; agora o teto e o da fonte mais lenta
+      var fios = new List<Thread>();
       foreach (var kv in fontes) {
         if (ocultos.Contains(kv.Key)) continue;
-        string instalada = VersaoInstalada(kv.Key);
-        if (instalada == "?") continue;
-        string maisNova = null;
-        foreach (string url in kv.Value) {
-          try {
-            string json = Util.BaixarTexto(url);
-            foreach (Match m in Regex.Matches(json,
-                "\"tag_name\"\\s*:\\s*\"v?([\\d]+(?:\\.[\\d]+)*(?:-[\\w.]+)?)\"")) {
-              int fim = json.IndexOf("\"tag_name\"", m.Index + 10);
-              string trecho = fim > 0
-                ? json.Substring(m.Index, fim - m.Index) : json.Substring(m.Index);
-              if (Regex.IsMatch(trecho, "\"draft\"\\s*:\\s*true")) continue;
-              maisNova = m.Groups[1].Value;
-              break;
+        string nomePort = kv.Key;
+        string[] urlsPort = kv.Value;
+        var fio = new Thread(() => {
+          string instalada = VersaoInstalada(nomePort);
+          if (instalada == "?") return;
+          string maisNova = null;
+          foreach (string url in urlsPort) {
+            try {
+              string json = Util.BaixarTexto(url);
+              foreach (Match m in Regex.Matches(json,
+                  "\"tag_name\"\\s*:\\s*\"v?([\\d]+(?:\\.[\\d]+)*(?:-[\\w.]+)?)\"")) {
+                int fim = json.IndexOf("\"tag_name\"", m.Index + 10);
+                string trecho = fim > 0
+                  ? json.Substring(m.Index, fim - m.Index) : json.Substring(m.Index);
+                if (Regex.IsMatch(trecho, "\"draft\"\\s*:\\s*true")) continue;
+                maisNova = m.Groups[1].Value;
+                break;
+              }
+            } catch { }
+            if (maisNova != null) break;
+          }
+          if (maisNova == null) return;
+          lock (avisos) {
+            if (Comparar(maisNova, instalada) > 0 &&
+                Config.ExtraDe("notif:" + nomePort, "") != maisNova) {
+              avisos.Add(nomePort + " " + maisNova +
+                " (instalada: " + instalada + ")");
+              Config.Extra["notif:" + nomePort] = maisNova;
             }
-          } catch { }
-          if (maisNova != null) break;
-        }
-        if (maisNova == null) continue;
-        if (Comparar(maisNova, instalada) > 0 &&
-            Config.ExtraDe("notif:" + kv.Key, "") != maisNova) {
-          avisos.Add(kv.Key + " " + maisNova + " (instalada: " + instalada + ")");
-          Config.Extra["notif:" + kv.Key] = maisNova;
-        }
+          }
+        });
+        fios.Add(fio);
+        fio.Start();
       }
+      foreach (var fio in fios) fio.Join();
+      avisos.Sort();
       if (avisos.Count == 0) return;
       try { Config.Salvar(); } catch { }
       using (var form = new Form())
