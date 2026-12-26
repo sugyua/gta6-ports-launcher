@@ -1398,8 +1398,10 @@ class Launcher : Form {
     if (nome == "VODKA-RDNA") return new[] {
       Caminhos.AppData + @"\app.vglalala.vodka-rdna\logs\launcher.log" };
     if (nome == "Coroq") return new[] {
-      Caminhos.AppData + @"\Coroq\logs\play.log.err",
-      Caminhos.AppData + @"\Coroq\logs\play.log" };
+      // log real do Coroq 1.5.1: engine.log (sessao atual) e
+      // engine.1.log (anterior); session.log e so o rabo da sessao
+      Caminhos.AppData + @"\Coroq\engine.log",
+      Caminhos.AppData + @"\Coroq\engine.1.log" };
     if (nome == "DarlingLucia") return new[] {
       Caminhos.DarlingDir + @"\logs\play.log.err",
       Caminhos.DarlingDir + @"\logs\play.log",
