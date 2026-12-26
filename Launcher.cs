@@ -511,6 +511,8 @@ class CardPort : Control {
   // compilacao de shaders no card (pedido dele 25/12 16h40): animacao +
   // contagem real X de Y, faltando e porcentagem
   public bool Compilando = false, NaFilaShaders = false;
+  // arrastar p/ reordenar (correcao 25/12): card arrastado e alvo do drop
+  public bool ArrastandoVisual = false, AlvoArrasto = false, AlvoDepois = false;
   public long CompFeitos = -1, CompTotal = -1;
   public DateTime CompInicio = DateTime.MinValue;
   int faseAnimacao = 0;
@@ -586,8 +588,17 @@ class CardPort : Control {
           faixa, Cor1, Cor2, 0f))
         g.FillRectangle(pincel, faixa);
       g.ResetClip();
-      using (var caneta = new Pen(hover ? Tema.Dourado : Tema.Borda, hover ? 2 : 1))
+      Color corBorda = AlvoArrasto ? Tema.Roxo
+        : (ArrastandoVisual || hover) ? Tema.Dourado : Tema.Borda;
+      float espBorda = AlvoArrasto || ArrastandoVisual ? 3 : hover ? 2 : 1;
+      using (var caneta = new Pen(corBorda, espBorda))
         g.DrawPath(caneta, caminho);
+      if (AlvoArrasto) {
+        // barra grossa no lado onde o card vai entrar (antes/depois)
+        int xb = AlvoDepois ? Width - 7 : 3;
+        using (var pincel = new SolidBrush(Tema.Roxo))
+          g.FillRectangle(pincel, xb, 14, 4, Height - 28);
+      }
     }
     // cabecalho: selo de cor com iniciais + nome/versao/dica
     int chip = (int)(42 * fs);
@@ -1044,6 +1055,7 @@ class Launcher : Form {
     "Coroq", "larp-more-better", "DarlingLucia", "Kelvaroq",
     "LarpCity", "Yotikz", "Darner", "ReVive" };
   CardPort[] cards = new CardPort[Nomes.Length];
+  CardPort cardArrastando = null; // card sendo arrastado (layout nao mexe nele)
   List<string> Ocultos() {
     string salvo;
     if (!Config.Extra.TryGetValue("ocultos", out salvo))
@@ -1246,8 +1258,12 @@ class Launcher : Form {
     return l;
   }
   void TituloPagina(Panel p, string titulo, string sub) {
-    Rotulo(p, titulo, 36, 26, 24, true, Tema.Texto);
-    Rotulo(p, sub, 38, 74, 10.5f, false, Tema.Suave);
+    Rotulo(p, titulo, 36, 26, 24, true, Tema.Texto).Name = "tituloPagina";
+    Rotulo(p, sub, 38, 74, 10.5f, false, Tema.Suave).Name = "subtituloPagina";
+  }
+  static Control FilhoNome(Control pai, string nome) {
+    foreach (Control c in pai.Controls) if (c.Name == nome) return c;
+    return null;
   }
   void MostrarPagina(int indice) {
     for (int i = 0; i < 6; i++) {
@@ -2688,6 +2704,7 @@ class Launcher : Form {
     p.BackColor = Tema.Fundo;
     TituloPagina(p, "Jogar", Ativos().Count + " ports, um save. Escolha e entre em Leonida.");
     var atualizarTodos = new BotaoPilula();
+    atualizarTodos.Name = "atualizarTodos";
     botaoAtualizarTodos = atualizarTodos;
     atualizarTodos.CorFundo = Tema.Roxo;
     atualizarTodos.Size = new Size(300, 46);
@@ -2698,6 +2715,7 @@ class Launcher : Form {
     // botao "Compilar todos" ao lado do "Atualizar todos" (pedido dele
     // 25/12 18h32): mesma logica aceso/apagado, fila que ja existia
     var compilarTodos = new BotaoPilula();
+    compilarTodos.Name = "compilarTodos";
     botaoCompilarTodos = compilarTodos;
     compilarTodos.CorFundo = Tema.Roxo;
     compilarTodos.Size = new Size(250, 46);
@@ -2819,58 +2837,97 @@ class Launcher : Form {
     };
     p.Controls.Add(traduzir);
     Rotulo(p, "Clique num card: histórico de FPS. Arraste: reordenar.",
-      836, 674, 9.5f, false, Tema.Suave);
+      836, 674, 9.5f, false, Tema.Suave).Name = "dicaArrasto";
     return p;
   }
-  // arrastar o card reordena (ordem salva); clique sem arrastar abre o detalhe
+  // arrastar o card reordena (ordem salva); clique sem arrastar abre o
+  // detalhe. Correcao 25/12 ("puxei e bugou tudo"): o delta vinha de
+  // e.Location (relativo ao card), entao mover o card mudava a coordenada
+  // e ele tremia/fugia do mouse; e o BringToFront mudava a ordem dos
+  // controles, quebrando o layout que usava indice. Agora: delta pela
+  // posicao do mouse na tela, captura do mouse, alvo destacado com barra
+  // de insercao (antes/depois) e layout identificando controles pelo nome.
   void LigarArrasto(CardPort card, string nome) {
-    Point comeco = Point.Empty;
+    Point mouseComeco = Point.Empty;   // mouse no painel pai ao apertar
     Point posicaoOriginal = Point.Empty;
-    bool arrastando = false;
+    bool apertado = false, arrastando = false;
+    CardPort alvo = null; bool alvoDepois = false;
+    Action limparAlvo = () => {
+      if (alvo != null) { alvo.AlvoArrasto = false; alvo.Invalidate(); alvo = null; }
+    };
+    Action encerrar = () => {
+      limparAlvo();
+      card.ArrastandoVisual = false; card.Invalidate();
+      if (cardArrastando == card) cardArrastando = null;
+      apertado = false; arrastando = false;
+    };
     card.MouseDown += (s, e) => {
       if (e.Button != MouseButtons.Left) return;
-      comeco = e.Location;
+      apertado = true; arrastando = false;
+      mouseComeco = new Point(card.Left + e.Location.X, card.Top + e.Location.Y);
       posicaoOriginal = card.Location;
-      arrastando = false;
-      card.BringToFront();
+      card.Capture = true;
     };
     card.MouseMove += (s, e) => {
-      if (e.Button != MouseButtons.Left) return;
-      int dx = e.Location.X - comeco.X, dy = e.Location.Y - comeco.Y;
-      if (!arrastando && Math.Abs(dx) + Math.Abs(dy) < 8) return;
-      arrastando = true;
+      if (!apertado || e.Button != MouseButtons.Left) return;
+      Point agora = new Point(card.Left + e.Location.X, card.Top + e.Location.Y);
+      int dx = agora.X - mouseComeco.X, dy = agora.Y - mouseComeco.Y;
+      if (!arrastando) {
+        if (Math.Abs(dx) + Math.Abs(dy) < 8) return;
+        arrastando = true;
+        cardArrastando = card;
+        card.ArrastandoVisual = true;
+        card.BringToFront();
+        card.Invalidate();
+      }
       card.Location = new Point(posicaoOriginal.X + dx, posicaoOriginal.Y + dy);
-    };
-    card.MouseUp += (s, e) => {
-      if (e.Button != MouseButtons.Left) return;
-      if (!arrastando) { DetalhePort(nome); return; }
-      arrastando = false;
-      // posicao nova = card mais perto do centro do arrastado
-      Point centro = new Point(card.Left + card.Width / 2, card.Top + card.Height / 2);
-      int indiceArrastado = Array.IndexOf(Nomes, nome);
-      int posicaoAtual = ordemCards.IndexOf(indiceArrastado);
-      int melhorPosicao = posicaoAtual;
-      long melhorDistancia = long.MaxValue;
-      for (int pos = 0; pos < ordemCards.Count; pos++) {
-        CardPort outro = cards[ordemCards[pos]];
-        if (!outro.Visible) continue;
-        if (outro == card) continue;
+      // alvo = card visivel mais perto do centro do arrastado; a barra
+      // mostra se entra antes (metade esquerda) ou depois (direita)
+      Point centro = new Point(card.Left + card.Width / 2,
+        card.Top + card.Height / 2);
+      CardPort melhor = null; long melhorDist = long.MaxValue;
+      foreach (int i in ordemCards) {
+        CardPort outro = cards[i];
+        if (outro == null || outro == card || !outro.Visible) continue;
         long ddx = outro.Left + outro.Width / 2 - centro.X;
         long ddy = outro.Top + outro.Height / 2 - centro.Y;
-        long distancia = ddx * ddx + ddy * ddy;
-        if (distancia < melhorDistancia) {
-          melhorDistancia = distancia;
-          melhorPosicao = pos;
+        long dist = ddx * ddx + ddy * ddy;
+        if (dist < melhorDist) { melhorDist = dist; melhor = outro; }
+      }
+      bool depois = melhor != null && centro.X > melhor.Left + melhor.Width / 2;
+      if (melhor != alvo || depois != alvoDepois) {
+        limparAlvo();
+        alvo = melhor; alvoDepois = depois;
+        if (alvo != null) {
+          alvo.AlvoArrasto = true; alvo.AlvoDepois = depois;
+          alvo.Invalidate();
         }
       }
-      ordemCards.RemoveAt(posicaoAtual);
-      ordemCards.Insert(melhorPosicao, indiceArrastado);
-      var nomesOrdem = new List<string>();
-      foreach (int idx in ordemCards) nomesOrdem.Add(Nomes[idx]);
-      Config.Extra["ordem"] = string.Join(",", nomesOrdem.ToArray());
-      try { Config.Salvar(); } catch { }
-      Log("Ordem dos cards: " + string.Join(", ", nomesOrdem.ToArray()));
-      AplicarEscala();
+    };
+    card.MouseUp += (s, e) => {
+      if (e.Button != MouseButtons.Left || !apertado) return;
+      bool eraArrasto = arrastando;
+      CardPort destino = alvo; bool depois = alvoDepois;
+      encerrar();
+      card.Capture = false;
+      if (!eraArrasto) { DetalhePort(nome); return; }
+      if (destino != null && destino != card) {
+        int indiceArrastado = Array.IndexOf(Nomes, nome);
+        int indiceDestino = Array.IndexOf(Nomes, destino.Nome);
+        ordemCards.Remove(indiceArrastado);
+        int posDestino = ordemCards.IndexOf(indiceDestino);
+        ordemCards.Insert(depois ? posDestino + 1 : posDestino, indiceArrastado);
+        var nomesOrdem = new List<string>();
+        foreach (int idx in ordemCards) nomesOrdem.Add(Nomes[idx]);
+        Config.Extra["ordem"] = string.Join(",", nomesOrdem.ToArray());
+        try { Config.Salvar(); } catch { }
+        Log("Ordem dos cards: " + string.Join(", ", nomesOrdem.ToArray()));
+      }
+      AplicarEscala(); // encaixa todos na grade, sem sobreposicao
+    };
+    card.MouseCaptureChanged += (s, e) => {
+      // perdeu a captura no meio (Alt+Tab etc.): cancela e volta pra grade
+      if (apertado && !card.Capture) { encerrar(); AplicarEscala(); }
     };
   }
   void MostrarFps() {
@@ -4638,12 +4695,15 @@ class Launcher : Form {
       int m = Limitar((int)(conteudoW * 0.028), 24, 52); // margem lateral
       foreach (var pagina in paginas) if (pagina != null) {
         pagina.AutoScroll = true;
-        var filhos = Filhos(pagina);
-        if (filhos.Count >= 2) {
-          filhos[0].Location = new Point(m, 24);
-          filhos[1].Location = new Point(m + 2, (int)(74 * fs));
-          filhos[1].Padding = new Padding(2, 0, 0, 0);
-          filhos[1].Width = Math.Max(200, conteudoW - m * 2 - 320);
+        // pelo nome, nao por indice: arrastar card usa BringToFront e
+        // muda a ordem dos controles (era o bug de 25/12, "bugou tudo")
+        var titulo = FilhoNome(pagina, "tituloPagina");
+        var subtitulo = FilhoNome(pagina, "subtituloPagina");
+        if (titulo != null) titulo.Location = new Point(m, 24);
+        if (subtitulo != null) {
+          subtitulo.Location = new Point(m + 2, (int)(74 * fs));
+          subtitulo.Padding = new Padding(2, 0, 0, 0);
+          subtitulo.Width = Math.Max(200, conteudoW - m * 2 - 320);
         }
       }
       LayoutJogar(conteudoW, paginaH, m, fs);
@@ -4674,10 +4734,10 @@ class Launcher : Form {
     var p = paginas[0];
     var filhos = Filhos(p);
     int disponivel = conteudoW - m * 2;
-    var atualizarTodos = filhos[2];
+    var atualizarTodos = FilhoNome(p, "atualizarTodos");
     atualizarTodos.Size = new Size(Limitar((int)(300 * fs), 260, 360), Limitar((int)(46 * fs), 42, 56));
     atualizarTodos.Location = new Point(conteudoW - m - atualizarTodos.Width, 28);
-    var compilarTodos = filhos[3];
+    var compilarTodos = FilhoNome(p, "compilarTodos");
     compilarTodos.Size = new Size(Limitar((int)(250 * fs), 215, 300), atualizarTodos.Height);
     compilarTodos.Location = new Point(atualizarTodos.Left - 16 - compilarTodos.Width, 28);
     var ativosLayout = Ativos();
@@ -4708,12 +4768,14 @@ class Launcher : Form {
         largura = (disponivel - (restoUltima - 1) * gap) / restoUltima;
         x = m + (pos - (linhas - 1) * cols) * (largura + gap);
       }
-      cards[i].Bounds = new Rectangle(x, y0 + lin * (cardH + gap), largura, cardH);
+      if (cards[i] != cardArrastando)
+        cards[i].Bounds = new Rectangle(x, y0 + lin * (cardH + gap), largura, cardH);
     }
     int rodapeY = y0 + gradeH + (int)(18 * fs);
     int rodapeX = m;
     foreach (Control c in filhos) {
-      if (c is BotaoPilula && c.Name != "") {
+      if (c is BotaoPilula && c.Name != "" &&
+          c.Name != "atualizarTodos" && c.Name != "compilarTodos") {
         c.Size = new Size(c.Width, Limitar((int)(42 * fs), 40, 52));
         c.Location = new Point(rodapeX, rodapeY);
         rodapeX += c.Width + 16;
@@ -4722,7 +4784,7 @@ class Launcher : Form {
     int rodapeAltura = 66;
     foreach (Control c in filhos) {
       var l = c as Label;
-      if (l != null && filhos.IndexOf(c) >= 2) {
+      if (l != null && l.Name == "dicaArrasto") {
         if (rodapeX + 320 <= conteudoW - m)
           l.Location = new Point(rodapeX + 4, rodapeY + (int)(12 * fs));
         else {
