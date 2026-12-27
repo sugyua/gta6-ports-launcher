@@ -1,0 +1,48 @@
+name: Release do launcher
+
+# Compila o Launcher.cs no Windows e anexa GTA6-Ports.exe,
+# GTA6-Ports.exe.sha256 e GTA6-Ports-Launcher.zip na release da tag.
+# Uso: subir VersaoLauncher.Atual no Launcher.cs, criar a release
+# v<versao> no GitHub e rodar este workflow com a mesma tag (ou
+# empurrar a tag, que ele roda sozinho e cria a release se faltar).
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag da release (ex.: v1.0.0)"
+        required: true
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compilar
+        shell: cmd
+        run: |
+          C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:winexe /out:GTA6-Ports.exe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll /win32icon:vi.ico Launcher.cs
+      - name: Gerar SHA-256 e zip
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash GTA6-Ports.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  GTA6-Ports.exe" | Out-File -Encoding ascii GTA6-Ports.exe.sha256
+          Compress-Archive -Path GTA6-Ports.exe, vi.ico, LEIA-ME.txt -DestinationPath GTA6-Ports-Launcher.zip -Force
+          Get-ChildItem GTA6-Ports.exe, GTA6-Ports.exe.sha256, GTA6-Ports-Launcher.zip
+      - name: Anexar na release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ inputs.tag }}"
+          if (-not $tag) { $tag = "${{ github.ref_name }}" }
+          gh release view $tag --repo ${{ github.repository }} 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag --repo ${{ github.repository }} --title "GTA 6 - Ports Launcher $tag" --generate-notes
+          }
+          gh release upload $tag GTA6-Ports.exe GTA6-Ports.exe.sha256 GTA6-Ports-Launcher.zip --repo ${{ github.repository }} --clobber
