@@ -2759,28 +2759,34 @@ class Launcher : Form {
       ? Cursors.Default : Cursors.Hand;
     botaoAtualizarLauncher.Invalidate();
   }
-  // le a release mais nova (estavel) do repo; devolve texto-resumo
-  string ConsultarReleaseLauncher() {
+  // le a release mais nova (estavel) do repo; devolve texto-resumo.
+  // Estatico p/ o modo sem janela nao precisar criar o formulario.
+  static string ConsultarReleaseLauncherEstatico(out string versaoNova,
+      out string notas, out string urlExe, out string urlHash) {
     string json = Util.BaixarTexto("https://api.github.com/repos/" +
       VersaoLauncher.Repo + "/releases/latest");
     var mt = Regex.Match(json, "\"tag_name\"\\s*:\\s*\"v?([^\"]+)\"");
     if (!mt.Success) throw new Exception("a resposta do GitHub nao trouxe a versao");
     string versao = mt.Groups[1].Value.Trim();
-    string urlExe = "", urlHash = "";
+    urlExe = ""; urlHash = "";
     foreach (Match m in Regex.Matches(json,
         "\"browser_download_url\"\\s*:\\s*\"([^\"]+)\"")) {
       string url = m.Groups[1].Value;
       if (url.EndsWith("/GTA6-Ports.exe")) urlExe = url;
       else if (url.EndsWith("/GTA6-Ports.exe.sha256")) urlHash = url;
     }
-    launcherNotas = NotasDoTrecho(json);
-    launcherUrlExe = urlExe;
-    launcherUrlHash = urlHash;
-    launcherNovaVersao =
+    notas = NotasDoTrecho(json);
+    versaoNova =
       CompararVersao(versao, VersaoLauncher.Efetiva) > 0 ? versao : null;
     return "launcher: instalada v" + VersaoLauncher.Efetiva +
       ", mais nova no GitHub v" + versao +
-      (launcherNovaVersao != null ? " (tem atualizacao!)" : " (atualizado)");
+      (versaoNova != null ? " (tem atualizacao!)" : " (atualizado)");
+  }
+  string ConsultarReleaseLauncher() {
+    string resumo = ConsultarReleaseLauncherEstatico(
+      out launcherNovaVersao, out launcherNotas,
+      out launcherUrlExe, out launcherUrlHash);
+    return resumo;
   }
   void VerificarLauncher(Action aoTerminar) {
     if (verificandoLauncher || atualizandoLauncher) return;
@@ -5459,8 +5465,9 @@ class Launcher : Form {
         // sem janela: grava resultado-update.txt ao lado do exe (teste)
         string resultado;
         try {
-          var janela = new Launcher();
-          resultado = janela.ConsultarReleaseLauncher();
+          string vn, nt, ue, uh;
+          resultado = ConsultarReleaseLauncherEstatico(
+            out vn, out nt, out ue, out uh);
         } catch (Exception ex) {
           resultado = "ERRO: " + ex.Message;
         }
