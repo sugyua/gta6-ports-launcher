@@ -1131,6 +1131,7 @@ class Launcher : Form {
   string launcherNovaVersao, launcherNotas, launcherUrlExe, launcherUrlHash;
   string launcherErro;
   bool verificandoLauncher, atualizandoLauncher, launcherVerificado;
+  List<Action> aoVerificarLauncher = new List<Action>();
   int shadersPendentesCompilar = -1; // -1 ainda nao conferido
   int updatesPendentes = -1; // -1 verificando, 0 nenhum, >0 quantos
   bool verificacaoIncompleta = false;
@@ -2789,7 +2790,15 @@ class Launcher : Form {
     return resumo;
   }
   void VerificarLauncher(Action aoTerminar) {
-    if (verificandoLauncher || atualizandoLauncher) return;
+    if (atualizandoLauncher) return;
+    if (verificandoLauncher) {
+      // ja tem uma verificacao rodando (a automatica da abertura):
+      // guarda o retorno p/ chamar quando ela terminar, sem perder
+      // o clique de quem apertou o botao no meio do caminho
+      if (aoTerminar != null) lock (aoVerificarLauncher)
+        aoVerificarLauncher.Add(aoTerminar);
+      return;
+    }
     verificandoLauncher = true;
     AtualizarBotaoLauncher();
     new Thread(() => {
@@ -2805,8 +2814,14 @@ class Launcher : Form {
         verificandoLauncher = false;
         launcherVerificado = true;
         AtualizarBotaoLauncher();
-        if (aoTerminar != null && IsHandleCreated)
-          BeginInvoke(aoTerminar);
+        var retornos = new List<Action>();
+        if (aoTerminar != null) retornos.Add(aoTerminar);
+        lock (aoVerificarLauncher) {
+          retornos.AddRange(aoVerificarLauncher);
+          aoVerificarLauncher.Clear();
+        }
+        foreach (var retorno in retornos)
+          if (IsHandleCreated) BeginInvoke(retorno);
       }
     }).Start();
   }
