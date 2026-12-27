@@ -1,0 +1,27 @@
+GTA 6 - Ports Launcher
+=======================
+
+COMO USAR
+1. Coloque o GTA6-Ports.exe numa pasta sua (ex.: C:\GTA6-Ports\) e abra.
+   Se o Windows mostrar o aviso azul de programa nao reconhecido, clique
+   em "Mais informacoes" e depois "Executar assim mesmo".
+2. Na aba Pastas, marque onde fica a pasta do jogo (a que tem o
+   game_scarlett_master.exe) e a pasta de cada port que voce ja tiver.
+   Clique em "Verificar tudo" para conferir.
+3. Na aba Jogar: Jogar = instalado, Baixar = baixa o port da fonte
+   oficial e coloca na pasta marcada, Atualizar = saiu versao nova.
+4. Na primeira abertura de um port ele compila os shaders: demora
+   (uma vez so por versao) e depois abre rapido.
+
+ATUALIZAR O LAUNCHER
+O botao "Atualizar o launcher", na barra lateral, confere se saiu
+versao nova no GitHub. Se houver, ele acende em roxo; clicando, ele
+mostra o que mudou, baixa, confere a assinatura e reabre sozinho.
+Suas pastas, ordem dos cards e medias de FPS ficam como estao.
+
+IMPORTANTE
+- Este launcher nao contem nenhum arquivo do jogo. Os ports so rodam
+  com a sua propria copia dos arquivos do GTA 6 na pasta marcada.
+- Projeto pessoal, sem afiliacao com a Rockstar.
+- Pagina do projeto e versao mais nova:
+  https://github.com/sugyua/gta6-ports-launcher/releases/latest
