@@ -1,4 +1,9 @@
-// GTA 6 - Ports: launcher proprio do Marcio (v3 - visual novo)
+// GTA 6 - Ports: launcher proprio do Marcio (versao 1.0.0)
+// Auto-update: o botao "Atualizar o launcher" (barra lateral) confere
+// a release mais nova em github.com/sugyua/gta6-ports-launcher, baixa
+// o exe, confere o SHA-256 publicado, troca o exe atual (o antigo vira
+// *-antigo.exe e e apagado na proxima abertura) e reinicia. A config
+// (launcher-config.json: pastas, ordem, medias) nao e tocada.
 // Abre os 10 ports (top do PortWatch que rodam em Windows/AMD; mais
 // o ReVive de reserva), mexe nas configuracoes de grafico, verifica/baixa
 // atualizacoes das fontes oficiais, sincroniza o save e mostra FPS.
@@ -9,11 +14,31 @@ using System.Drawing;
 using System.IO;
 using System.IO.Compression;
 using System.Net;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
+
+[assembly: AssemblyTitle("GTA 6 - Ports")]
+[assembly: AssemblyProduct("GTA 6 - Ports Launcher")]
+[assembly: AssemblyDescription("Launcher dos ports comunitarios do GTA 6 no Windows")]
+[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyFileVersion("1.0.0.0")]
+
+// Versao do proprio launcher (27/12/2026, pedido do Marcio p/ o primo
+// sempre ter a mesma versao que ele): subir aqui a cada release nova
+// no GitHub, com a tag v<versao> e os assets GTA6-Ports.exe +
+// GTA6-Ports.exe.sha256. Sem isso o auto-update nao enxerga a nova.
+static class VersaoLauncher {
+  public const string Atual = "1.0.0";
+  public const string Repo = "sugyua/gta6-ports-launcher";
+  // so p/ teste do auto-update (--versao-simulada=0.9.0): finge ser
+  // uma versao antiga p/ a verificacao achar a release nova de verdade
+  public static string Simulada = null;
+  public static string Efetiva { get { return Simulada ?? Atual; } }
+}
 
 // Config propria do launcher: launcher-config.json ao lado do exe.
 // Guarda a pasta do jogo e de cada port; padroes = instalacao do Marcio.
@@ -1101,6 +1126,11 @@ class Launcher : Form {
   BotaoPilula botaoAvisos;
   BotaoPilula botaoAtualizarTodos;
   BotaoPilula botaoCompilarTodos;
+  // auto-update do proprio launcher (27/12/2026)
+  BotaoPilula botaoAtualizarLauncher;
+  string launcherNovaVersao, launcherNotas, launcherUrlExe, launcherUrlHash;
+  string launcherErro;
+  bool verificandoLauncher, atualizandoLauncher, launcherVerificado;
   int shadersPendentesCompilar = -1; // -1 ainda nao conferido
   int updatesPendentes = -1; // -1 verificando, 0 nenhum, >0 quantos
   bool verificacaoIncompleta = false;
@@ -2698,6 +2728,183 @@ class Launcher : Form {
     FotografarSaves();
   }
 
+  // ---------- auto-update do proprio launcher ----------
+  // Botao na barra lateral, mesmo padrao aceso/apagado dos outros:
+  // apagado verificando/atualizado, aceso em roxo quando ha versao
+  // nova no GitHub. Clicar apagado reverifica e diz o resultado.
+  void AtualizarBotaoLauncher() {
+    if (botaoAtualizarLauncher == null) return;
+    if (InvokeRequired) {
+      if (IsHandleCreated) BeginInvoke(new Action(AtualizarBotaoLauncher));
+      return;
+    }
+    if (atualizandoLauncher) {
+      botaoAtualizarLauncher.Text = "⬆  Atualizando launcher...";
+      botaoAtualizarLauncher.Apagado = true;
+    } else if (verificandoLauncher) {
+      botaoAtualizarLauncher.Text = "⟳  Verificando launcher...";
+      botaoAtualizarLauncher.Apagado = true;
+    } else if (launcherNovaVersao != null) {
+      botaoAtualizarLauncher.Text = "⬆  Launcher novo: v" + launcherNovaVersao;
+      botaoAtualizarLauncher.Apagado = false;
+      botaoAtualizarLauncher.CorFundo = Tema.Roxo;
+    } else if (launcherVerificado && launcherErro == null) {
+      botaoAtualizarLauncher.Text = "✓  Launcher atualizado";
+      botaoAtualizarLauncher.Apagado = true;
+    } else {
+      botaoAtualizarLauncher.Text = "⬆  Atualizar o launcher";
+      botaoAtualizarLauncher.Apagado = true;
+    }
+    botaoAtualizarLauncher.Cursor = botaoAtualizarLauncher.Apagado
+      ? Cursors.Default : Cursors.Hand;
+    botaoAtualizarLauncher.Invalidate();
+  }
+  // le a release mais nova (estavel) do repo; devolve texto-resumo
+  string ConsultarReleaseLauncher() {
+    string json = Util.BaixarTexto("https://api.github.com/repos/" +
+      VersaoLauncher.Repo + "/releases/latest");
+    var mt = Regex.Match(json, "\"tag_name\"\\s*:\\s*\"v?([^\"]+)\"");
+    if (!mt.Success) throw new Exception("a resposta do GitHub nao trouxe a versao");
+    string versao = mt.Groups[1].Value.Trim();
+    string urlExe = "", urlHash = "";
+    foreach (Match m in Regex.Matches(json,
+        "\"browser_download_url\"\\s*:\\s*\"([^\"]+)\"")) {
+      string url = m.Groups[1].Value;
+      if (url.EndsWith("/GTA6-Ports.exe")) urlExe = url;
+      else if (url.EndsWith("/GTA6-Ports.exe.sha256")) urlHash = url;
+    }
+    launcherNotas = NotasDoTrecho(json);
+    launcherUrlExe = urlExe;
+    launcherUrlHash = urlHash;
+    launcherNovaVersao =
+      CompararVersao(versao, VersaoLauncher.Efetiva) > 0 ? versao : null;
+    return "launcher: instalada v" + VersaoLauncher.Efetiva +
+      ", mais nova no GitHub v" + versao +
+      (launcherNovaVersao != null ? " (tem atualizacao!)" : " (atualizado)");
+  }
+  void VerificarLauncher(Action aoTerminar) {
+    if (verificandoLauncher || atualizandoLauncher) return;
+    verificandoLauncher = true;
+    AtualizarBotaoLauncher();
+    new Thread(() => {
+      try {
+        string resumo = ConsultarReleaseLauncher();
+        launcherErro = null;
+        Log(resumo + ".");
+      } catch (Exception ex) {
+        launcherErro = MensagemAmigavel(ex);
+        launcherNovaVersao = null;
+        Log("launcher: nao consegui verificar (" + launcherErro + ")");
+      } finally {
+        verificandoLauncher = false;
+        launcherVerificado = true;
+        AtualizarBotaoLauncher();
+        if (aoTerminar != null && IsHandleCreated)
+          BeginInvoke(aoTerminar);
+      }
+    }).Start();
+  }
+  void ClicarAtualizarLauncher() {
+    if (atualizandoLauncher) return;
+    if (launcherNovaVersao != null) { ConfirmarAtualizarLauncher(); return; }
+    // apagado: reverifica e conta o resultado (nunca finge atualizado)
+    VerificarLauncher(() => {
+      if (launcherNovaVersao != null) ConfirmarAtualizarLauncher();
+      else if (launcherErro != null)
+        MessageBox.Show("Não consegui verificar se há versão nova do " +
+          "launcher (" + launcherErro + ").\r\nSua versão continua a v" +
+          VersaoLauncher.Atual + ", nada foi mexido.",
+          "Atualizar o launcher");
+      else
+        MessageBox.Show("O launcher já está na versão mais nova (v" +
+          VersaoLauncher.Atual + ").", "Atualizar o launcher");
+    });
+  }
+  void ConfirmarAtualizarLauncher() {
+    if (launcherUrlExe == "" || launcherUrlHash == "") {
+      MessageBox.Show("A versão v" + launcherNovaVersao + " existe no " +
+        "GitHub, mas a release não trouxe o exe com o SHA-256 para " +
+        "conferir. Por segurança, não vou instalar sem conferir.",
+        "Atualizar o launcher");
+      return;
+    }
+    string notas = launcherNotas != null && launcherNotas != ""
+      ? launcherNotas : "(sem notas nesta versão)";
+    if (notas.Length > 1800) notas = notas.Substring(0, 1800) + "\r\n[...]";
+    var resposta = MessageBox.Show(
+      "Atualizar o launcher da v" + VersaoLauncher.Atual + " para a v" +
+      launcherNovaVersao + "?\r\n\r\nO que mudou:\r\n" + notas +
+      "\r\n\r\nEle baixa, confere a assinatura, troca o programa e " +
+      "reabre sozinho. Suas pastas, ordem dos cards e médias de FPS " +
+      "ficam como estão.",
+      "Atualizar o launcher", MessageBoxButtons.YesNo,
+      MessageBoxIcon.Information);
+    if (resposta != DialogResult.Yes) return;
+    new Thread(BaixarEInstalarLauncher).Start();
+  }
+  void BaixarEInstalarLauncher() {
+    atualizandoLauncher = true;
+    AtualizarBotaoLauncher();
+    string exeAtual = Application.ExecutablePath;
+    string pasta = Path.GetDirectoryName(exeAtual);
+    string nomeBase = Path.GetFileNameWithoutExtension(exeAtual);
+    string temporario = Path.Combine(pasta, nomeBase + "-novo.exe.tmp");
+    string antigo = Path.Combine(pasta, nomeBase + "-antigo.exe");
+    bool trocou = false;
+    try {
+      Log("launcher: baixando v" + launcherNovaVersao + "...");
+      ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072;
+      using (var wc = new Util.ClienteDownload()) {
+        wc.Headers.Add("User-Agent", "GTA6-Ports-Launcher");
+        wc.DownloadFile(launcherUrlExe, temporario);
+      }
+      var info = new FileInfo(temporario);
+      if (info.Length < 100000)
+        throw new Exception("o arquivo baixado veio pequeno demais (" +
+          info.Length + " bytes)");
+      using (var fs = File.OpenRead(temporario)) {
+        if (fs.ReadByte() != 'M' || fs.ReadByte() != 'Z')
+          throw new Exception("o arquivo baixado nao e um programa do Windows");
+      }
+      string esperado = Util.BaixarTexto(launcherUrlHash).ToLower();
+      string calculado = Util.Sha256(temporario);
+      if (!esperado.Contains(calculado))
+        throw new Exception("assinatura SHA-256 nao bate, atualizacao " +
+          "cancelada por seguranca");
+      Log("launcher: assinatura confere, trocando o programa...");
+      // exe rodando nao pode ser sobrescrito, mas pode ser renomeado;
+      // a config (launcher-config.json) nao e tocada
+      if (File.Exists(antigo)) File.Delete(antigo);
+      File.Move(exeAtual, antigo);
+      try {
+        File.Move(temporario, exeAtual);
+        trocou = true;
+      } catch {
+        File.Move(antigo, exeAtual); // desfaz: volta o que estava
+        throw;
+      }
+      Log("launcher: atualizado para v" + launcherNovaVersao +
+        ", reabrindo...");
+      var psi = new ProcessStartInfo(exeAtual, "--atualizado");
+      psi.WorkingDirectory = pasta;
+      psi.UseShellExecute = true;
+      Process.Start(psi);
+      BeginInvoke(new Action(() => { Close(); }));
+    } catch (Exception ex) {
+      try { if (File.Exists(temporario)) File.Delete(temporario); } catch { }
+      Log("launcher: ERRO na atualizacao - " + MensagemAmigavel(ex));
+      BeginInvoke(new Action(() => MessageBox.Show(
+        "Não consegui atualizar o launcher: " + MensagemAmigavel(ex) +
+        "\r\n\r\nNada foi quebrado: você continua na v" +
+        VersaoLauncher.Atual + (trocou ? " (o programa novo ja esta no " +
+        "lugar; feche e abra de novo)" : "") + ".",
+        "Atualizar o launcher")));
+    } finally {
+      atualizandoLauncher = false;
+      AtualizarBotaoLauncher();
+    }
+  }
+
   // ---------- pagina Jogar ----------
   Panel PaginaJogar() {
     var p = new Panel();
@@ -3248,6 +3455,9 @@ class Launcher : Form {
     p.Controls.Add(botaoAvisos);
     AtualizarBotaoAvisos();
     rotuloDisco = Rotulo(p, "Espaço livre: calculando...", 36, 640, 10, true, Tema.Dourado);
+    Rotulo(p, "Launcher: versão " + VersaoLauncher.Atual +
+      " · o botão \"Atualizar o launcher\" na barra lateral confere o GitHub e se atualiza sozinho.",
+      36, 668, 9.5f, false, Tema.Suave);
     Rotulo(p, "Regra sua: port fora do PortWatch e há mais de 3 dias sem update gera aviso ao abrir, perguntando se quer apagar.",
       420, 642, 9.5f, false, Tema.Suave);
     return p;
@@ -4686,10 +4896,20 @@ class Launcher : Form {
       foreach (Control c in filhosBarra) {
         var l = c as Label;
         if (l == null || l == logoVi) continue;
-        if (l.Text.StartsWith("RX 7800")) l.Location = new Point(28, H - (int)(84 * fs));
+        if (l.Name == "versaoLauncher") {
+          l.Location = new Point(28, H - (int)(178 * fs));
+        } else if (l.Text.StartsWith("RX 7800")) l.Location = new Point(28, H - (int)(84 * fs));
         else if (l.Text.StartsWith("meta:")) l.Location = new Point(28, H - (int)(60 * fs));
         else l.Location = new Point(28, l.Text.StartsWith("GTA 6") ? (int)(94 * fs) : (int)(118 * fs));
         l.Width = sidebarW - 44;
+        // janela baixa: rodape some antes de sobrepor o botao do launcher
+        if (l.Text.StartsWith("RX 7800") || l.Text.StartsWith("meta:"))
+          l.Visible = H - (int)(178 * fs) > navY + 6 * (navH + 8) + 8;
+      }
+      if (botaoAtualizarLauncher != null) {
+        int alturaBotao = Limitar((int)(46 * fs), 42, 56);
+        botaoAtualizarLauncher.Bounds = new Rectangle(20,
+          H - (int)(150 * fs), sidebarW - 40, alturaBotao);
       }
 
       int m = Limitar((int)(conteudoW * 0.028), 24, 52); // margem lateral
@@ -5020,7 +5240,7 @@ class Launcher : Form {
       for (int i = 0; i < Nomes.Length; i++) if (!novaOrdem.Contains(i)) novaOrdem.Add(i);
       if (novaOrdem.Count == Nomes.Length) ordemCards = novaOrdem;
     }
-    Text = "GTA 6 - Meus Ports";
+    Text = "GTA 6 - Meus Ports v" + VersaoLauncher.Atual;
     ClientSize = new Size(1280, 800);
     FormBorderStyle = FormBorderStyle.Sizable;
     MaximizeBox = true;
@@ -5062,6 +5282,16 @@ class Launcher : Form {
       sidebar.Controls.Add(nav);
       navs[i] = nav;
     }
+    Rotulo(sidebar, "Launcher v" + VersaoLauncher.Atual, 28, 622, 9.5f,
+      true, Tema.Dourado).Name = "versaoLauncher";
+    botaoAtualizarLauncher = new BotaoPilula();
+    botaoAtualizarLauncher.Name = "atualizarLauncher";
+    botaoAtualizarLauncher.CorFundo = Tema.Roxo;
+    botaoAtualizarLauncher.Size = new Size(196, 46);
+    botaoAtualizarLauncher.Location = new Point(20, 650);
+    botaoAtualizarLauncher.Click += (s, e) => ClicarAtualizarLauncher();
+    sidebar.Controls.Add(botaoAtualizarLauncher);
+    AtualizarBotaoLauncher();
     Rotulo(sidebar, "RX 7800 XT · AMD", 28, 716, 9.5f, true, Tema.Suave);
     Rotulo(sidebar, "meta: 30 FPS + FG 2× = 60", 28, 738, 9, false, Tema.Suave);
 
@@ -5131,6 +5361,8 @@ class Launcher : Form {
     foreach (string a in argsTeste) {
       if (a.StartsWith("--preparar=")) prepararTeste = a.Substring(11);
       if (a.StartsWith("--testar-morto=")) testarMorto = a.Substring(15);
+      if (a.StartsWith("--versao-simulada="))
+        VersaoLauncher.Simulada = a.Substring(18);
       if (a.StartsWith("--maximizado")) WindowState = FormWindowState.Maximized;
       if (a.StartsWith("--pagina=")) {
         var mp = Regex.Match(a, @"(\d+)");
@@ -5152,7 +5384,20 @@ class Launcher : Form {
       new Thread(BuscarPortWatch).Start();
       new Thread(ConferirDriver).Start();
       new Thread(GarantirTarefaAvisos).Start();
+      // auto-update: confere se ha launcher novo (botao acende se houver)
+      VerificarLauncher(null);
     };
+    foreach (string a in argsTeste)
+      if (a == "--atualizado")
+        Shown += (s, e) => MessageBox.Show(
+          "Launcher atualizado para a v" + VersaoLauncher.Atual + ".",
+          "Atualizar o launcher");
+    foreach (string a in argsTeste)
+      if (a == "--atualizar-launcher-agora")
+        Shown += (s, e) => VerificarLauncher(() => {
+          if (launcherNovaVersao != null)
+            new Thread(BaixarEInstalarLauncher).Start();
+        });
     bool jogoEstavaAberto = Util.JogoAberto();
     if (jogoEstavaAberto) AoAbrirJogo();
     var relogio = new System.Windows.Forms.Timer();
@@ -5196,7 +5441,7 @@ class Launcher : Form {
     var resumoVersoes = new List<string>();
     foreach (string nomeAtivo in Ativos())
       resumoVersoes.Add(nomeAtivo + " " + VersaoDe(nomeAtivo));
-    Log("Launcher pronto (" + Ativos().Count + " ports). " +
+    Log("Launcher v" + VersaoLauncher.Atual + " pronto (" + Ativos().Count + " ports). " +
       string.Join(" · ", resumoVersoes.ToArray()));
   }
   [System.Runtime.InteropServices.DllImport("user32.dll")]
@@ -5208,6 +5453,24 @@ class Launcher : Form {
     Application.SetCompatibleTextRenderingDefault(false);
     foreach (string a in Environment.GetCommandLineArgs()) {
       if (a == "--checar-versoes") { ChecadorVersoes.Rodar(); return; }
+      if (a.StartsWith("--versao-simulada="))
+        VersaoLauncher.Simulada = a.Substring(18);
+      if (a == "--verificar-launcher-texto") {
+        // sem janela: grava resultado-update.txt ao lado do exe (teste)
+        string resultado;
+        try {
+          var janela = new Launcher();
+          resultado = janela.ConsultarReleaseLauncher();
+        } catch (Exception ex) {
+          resultado = "ERRO: " + ex.Message;
+        }
+        try {
+          File.WriteAllText(Path.Combine(
+            AppDomain.CurrentDomain.BaseDirectory, "resultado-update.txt"),
+            resultado);
+        } catch { }
+        return;
+      }
       if (a.StartsWith("--traduzir-texto=")) {
         // sem janela: grava tradutor-ultima.txt ao lado do exe (teste)
         try {
@@ -5228,11 +5491,16 @@ class Launcher : Form {
         return;
       }
     }
-    // limpa o exe antigo renomeado numa instalacao com o launcher aberto
+    // limpa o exe antigo renomeado (auto-update ou instalacao com o
+    // launcher aberto); o nome segue o do proprio exe
     try {
-      string antigo = Path.Combine(AppDomain.CurrentDomain.BaseDirectory,
-        "GTA6-Ports-antigo.exe");
-      if (File.Exists(antigo)) File.Delete(antigo);
+      string pastaExe = AppDomain.CurrentDomain.BaseDirectory;
+      string nomeExe = Path.GetFileNameWithoutExtension(
+        Application.ExecutablePath);
+      foreach (string cand in new[] {
+          Path.Combine(pastaExe, nomeExe + "-antigo.exe"),
+          Path.Combine(pastaExe, "GTA6-Ports-antigo.exe") })
+        if (File.Exists(cand)) File.Delete(cand);
     } catch { }
     Application.Run(new Launcher());
   }
