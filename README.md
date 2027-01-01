@@ -17,7 +17,7 @@ O Windows pode mostrar um aviso azul de "programa não reconhecido" na primeira 
 1. Abra o `GTA6-Ports.exe`.
 2. Vá na aba **Pastas** e marque onde fica a **pasta do jogo** (a que tem o `game_scarlett_master.exe`) e a pasta de cada port que você já tiver. Clique em **Verificar tudo** para conferir.
 3. Na aba **Jogar**, cada port mostra um botão só: **Jogar** (instalado), **Baixar** (ainda não tem — baixa da fonte oficial e coloca na pasta marcada) ou **Atualizar** (saiu versão nova).
-4. Na primeira vez que abrir um port, ele compila os shaders — demora (uma vez só por versão) e depois abre rápido. Alguns ports pedem um passo na primeira abertura: o DarlingLucia pede escolher a pasta do jogo e clicar **Install** na aba SDKs do launcher dele; Coroq/Kelvaroq pedem adicionar o jogo na biblioteca deles.
+4. Na primeira vez que abrir um port, ele compila os shaders — demora (uma vez só por versão) e depois abre rápido. Alguns ports pedem um passo na primeira abertura: o Suspect pede instalar o motor Native em **Library → Versions** no launcher dele (o arquivo já fica na pasta) e preparar os shaders; WingVIn e mandy pedem escolher a pasta do jogo no launcher deles (o WingVIn exige ReBAR/Smart Access Memory ligado na BIOS e só roda em AMD RDNA2/3/4); o ReVive pede escolher o executável do jogo no passo a passo dele; o Coroq pede adicionar o jogo na biblioteca dele.
 
 Sem os arquivos do jogo o launcher abre normalmente e baixa os ports, mas os ports só rodam com a sua cópia do jogo na pasta marcada.
 
@@ -27,16 +27,18 @@ O botão **Atualizar o launcher**, na barra lateral, confere se saiu versão nov
 
 ## Ports suportados
 
-Os 10 do top do PortWatch que rodam em Windows/AMD (mais o ReVive de reserva, que só entra se um port sair da lista):
+Os 10 do top 10 do PortWatch de 01/01/2027 que rodam em Windows/AMD (o #1 PengVIn é só Linux; o ReVive completa os 10):
 
-- Darner · Bogdy (VIctory Bogdy) · Coroq · Yotikz · larp-more-better
-- VODKA-RDNA (AMD) · Clancy · Kelvaroq · LarpCity · DarlingLucia
+- Bogdy (VIctory Bogdy) · vodka-continued · Suspect · Darner · WingVIn
+- mandy · larp-more-better · Coroq · Clancy · ReVive
+
+Saíram da lista em 01/01/2027 (pastas e saves continuam no disco, só somem do launcher): DarlingLucia, LarpCity e Yotikz.
 
 ## Funções
 
 - **Jogar**: cards dos ports com versão, data da última atualização, FPS médio medido nos logs (mundo aberto) **com a versão em que foi medido** — média de versão antiga, com a atual ainda sem medir, fica **em amarelo** e a média anterior aparece com a diferença —, **status dos shaders** (prontos / falta compilar / compila na 1ª abertura, pelo cache real de cada port), **tempo jogado** e **selo do ranking PortWatch** ao vivo (se o site cair, mostra o último dado salvo com a data). **Ao abrir, os cards começam pelo maior desempenho nos testes desde a última abertura**; arraste para reordenar na hora, clique para ver o histórico de FPS do port.
 - **Atualizar todos os ports**: botão no canto superior direito. Ao abrir, o launcher verifica as fontes oficiais em paralelo, **incluindo versão de teste/prerelease** (port é tudo versão de teste). Sem update o botão fica apagado; com update, acende em roxo mostrando quantos são. Antes de baixar, confere o espaço livre em disco; preserva save, mods e configs e confere o SHA-256 quando publicado. Se uma fonte cair (ex.: bloqueio DMCA no GitHub), o aviso é claro e os outros ports seguem.
-- **Compilar todos**: ao lado do Atualizar todos, mesmo padrão aceso/apagado. Compila os shaders em fila nos ports com mecanismo oficial (Bogdy e VODKA-RDNA); quem já está pronto ou compila na 1ª abertura é pulado, com o motivo. Durante a compilação, o card mostra a barra animada com quantos shaders já foram, quantos faltam e a porcentagem.
+- **Compilar todos**: ao lado do Atualizar todos, mesmo padrão aceso/apagado. Compila os shaders em fila nos ports com mecanismo oficial (hoje o Bogdy); quem já está pronto ou compila na 1ª abertura é pulado, com o motivo. Durante a compilação, o card mostra a barra animada com quantos shaders já foram, quantos faltam e a porcentagem.
 - **O que mudou**: na aba Atualizações, notas da versão mais nova de cada port sem sair do launcher; ao atualizar, as notas aparecem antes, com confirmação. Espaço livre dos discos visível na mesma aba.
 - **Histórico de FPS e comparador**: sessões reais dos logs, com data e versão, gráfico com a linha da meta (30 de base + FG 2× = 60) e tabela lado a lado. Sem medição, mostra "sem medição" em vez de inventar número.
 - **Gráficos**: ajustes por port direto nos arquivos de config dele, bloqueados com o jogo aberto, e **presets prontos** (Qualidade / Equilibrado / Desempenho 60), respeitando o que cada port suporta — FSR na maior versão que ele tiver, sem forçar trocando arquivo.
@@ -45,14 +47,14 @@ Os 10 do top do PortWatch que rodam em Windows/AMD (mais o ReVive de reserva, qu
 - **Mods**: listar, ligar/desligar (renomeando para `.off`), adicionar `.dll`/`.asi`, abrir a pasta e remover com confirmação.
 - **Tradutor de última sessão**: lê o log do port e explica em português, sem chute — fechamento normal vira "fechou normalmente, sem erro" com resumo; causa só com a linha de evidência do log.
 - **Avisos de versão nova**: mesmo com o launcher fechado, uma tarefa do Windows avisa quando sai versão nova de port, sem repetir o mesmo aviso. Liga/desliga na aba Atualizações.
-- **Port morto**: port há mais de 3 dias sem atualização **e** fora do PortWatch gera aviso ao abrir, perguntando se quer apagar (preservando o save); o reserva entra no lugar.
+- **Port morto**: port há mais de 3 dias sem atualização **e** fora do PortWatch gera aviso ao abrir, perguntando se quer apagar (preservando o save).
 - **Janela**: redimensionável e maximizável, layout responsivo (ultrawide 3440×1440, 1920×1080 e janelas menores, com rolagem quando precisa), lembra tamanho, posição e estado maximizado.
 
 ## Backup: só o save
 
 Regra do dono: **não há backup de pasta de port nem de config** — atualizar um port não cria cópia da pasta antiga. A única coisa com backup é o **save**, mantendo só o mais recente para não gastar espaço. O auto-update do launcher segue a mesma ideia: o exe antigo é apagado na abertura seguinte e a sua configuração não é tocada.
 
-Os VODKAs usam a casa reserva oficial no git.gtahub.st (os repos no GitHub caíram por DMCA), com o GitHub de reserva.
+Cada port é baixado da fonte oficial dele (GitHub ou a casa oficial no git.gtahub.st, conforme o projeto), sempre na versão mais nova, incluindo prerelease/teste.
 
 ## Como compilar
 
