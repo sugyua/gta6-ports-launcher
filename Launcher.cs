@@ -1,4 +1,4 @@
-// GTA 6 - Ports: launcher proprio do Marcio (versao 1.2.0)
+﻿// GTA 6 - Ports: launcher proprio do Marcio (versao 1.2.1)
 // Auto-update: o botao "Atualizar o launcher" (barra lateral) confere
 // a release mais nova em github.com/sugyua/gta6-ports-launcher, baixa
 // o exe, confere o SHA-256 publicado, troca o exe atual (o antigo vira
@@ -25,15 +25,15 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("GTA 6 - Ports")]
 [assembly: AssemblyProduct("GTA 6 - Ports Launcher")]
 [assembly: AssemblyDescription("Launcher dos ports comunitarios do GTA 6 no Windows")]
-[assembly: AssemblyVersion("1.2.0.0")]
-[assembly: AssemblyFileVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.2.1.0")]
+[assembly: AssemblyFileVersion("1.2.1.0")]
 
 // Versao do proprio launcher (27/12/2026, pedido do Marcio p/ o primo
 // sempre ter a mesma versao que ele): subir aqui a cada release nova
 // no GitHub, com a tag v<versao> e os assets GTA6-Ports.exe +
 // GTA6-Ports.exe.sha256. Sem isso o auto-update nao enxerga a nova.
 static class VersaoLauncher {
-  public const string Atual = "1.2.0";
+  public const string Atual = "1.2.1";
   public const string Repo = "sugyua/gta6-ports-launcher";
   // so p/ teste do auto-update (--versao-simulada=0.9.0): finge ser
   // uma versao antiga p/ a verificacao achar a release nova de verdade
@@ -151,7 +151,17 @@ static class Caminhos {
   public static string ClancySettings { get { return ClancyDir + @"\data\7952987A\settings.ini"; } }
   public static string VodkaJson { get { return AppData + @"\app.vglalala.vodka-rdna\launcher-config.json"; } }
   public static string VodkaSettings { get { return JogoDir + @"\data\7952987A\settings.ini"; } }
-  public static string BogdySettings { get { return LocalAppData + @"\VIctoryBogdy\data\7952987A\settings.ini"; } }
+  // Bogdy 3.5 (deluxe, 31/12/2026) mudou dados/log/cache p/
+  // VIctoryBogdy\deluxe\; versoes antigas usavam VIctoryBogdy\ direto.
+  // Prefere o deluxe quando existe, senao cai no caminho antigo.
+  public static string BogdyRaiz {
+    get {
+      string deluxe = LocalAppData + @"\VIctoryBogdy\deluxe";
+      return Directory.Exists(deluxe) ? deluxe
+        : LocalAppData + @"\VIctoryBogdy";
+    }
+  }
+  public static string BogdySettings { get { return BogdyRaiz + @"\data\7952987A\settings.ini"; } }
   public static string KelvaroqJson { get { return AppData + @"\Kelvaroq\graphics.json"; } }
   public static string LarpCityOptions { get { return LarpCityDir + @"\options.ini"; } }
   public static string KestrelSettings { get { return KestrelDir + @"\data\7952987A\settings.ini"; } }
@@ -365,6 +375,14 @@ static class Util {
   public static double? FpsMediano(string log) {
     try {
       if (!File.Exists(log)) return null;
+      // log grande (ex.: Bogdy deluxe, 23 MB): a mediana do rabo de
+      // 4 MB e so do trecho final; usa a ultima sessao inteira.
+      if (new FileInfo(log).Length > 4 * 1024 * 1024) {
+        var sessoes = FpsSessoes(log);
+        if (sessoes.Count > 0)
+          return double.Parse(sessoes[sessoes.Count - 1][1],
+            System.Globalization.CultureInfo.InvariantCulture);
+      }
       string txt;
       using (var fs = File.OpenRead(log)) {
         long inicio = Math.Max(0, fs.Length - 4 * 1024 * 1024);
@@ -1457,7 +1475,11 @@ class Launcher : Form {
   }
   string CacheShaders(string nome) {
     if (nome == "Clancy") return Caminhos.ClancyDir + @"\cache";
-    if (nome == "Bogdy") return Caminhos.LocalAppData + @"\VIctoryBogdy\bogdy-cache";
+    if (nome == "Bogdy") {
+      string cacheDeluxe = Caminhos.LocalAppData + @"\VIctoryBogdy\deluxe\cache";
+      return Directory.Exists(cacheDeluxe) ? cacheDeluxe
+        : Caminhos.LocalAppData + @"\VIctoryBogdy\bogdy-cache";
+    }
     if (nome == "DarlingLucia") return Caminhos.LocalAppData + @"\DarlingLucia\Cache";
     if (nome == "Kelvaroq") return Caminhos.KelvaroqDir + @"\cache";
     if (nome == "LarpCity") return Caminhos.LarpCityDir + @"\cache";
@@ -1499,12 +1521,22 @@ class Launcher : Form {
     if (nome == "Clancy") return new[] {
       Caminhos.ClancyDir + @"\logs\play.log", Caminhos.ClancyDir + @"\logs\play.log.err" };
     if (nome == "Bogdy") {
+      // 3.5: deluxe\logs\bogdy-play-*-native.log (mesmo formato
+      // "X fps, Y ms/frame, N draws/frame"); antigo: amd-preload-v1
+      var lista = new List<string>();
       try {
-        var logs = Directory.GetFiles(
-          Caminhos.LocalAppData + @"\VIctoryBogdy\amd-preload-v1\logs", "*-runtime.log");
-        Array.Sort(logs, (x, y) => File.GetLastWriteTime(y).CompareTo(File.GetLastWriteTime(x)));
-        return logs;
-      } catch { return new string[0]; }
+        lista.AddRange(Directory.GetFiles(
+          Caminhos.LocalAppData + @"\VIctoryBogdy\deluxe\logs",
+          "bogdy-play-*-native.log"));
+      } catch { }
+      try {
+        lista.AddRange(Directory.GetFiles(
+          Caminhos.LocalAppData + @"\VIctoryBogdy\amd-preload-v1\logs",
+          "*-runtime.log"));
+      } catch { }
+      var logs = lista.ToArray();
+      Array.Sort(logs, (x, y) => File.GetLastWriteTime(y).CompareTo(File.GetLastWriteTime(x)));
+      return logs;
     }
     if (nome == "VODKA-RDNA") return new[] {
       Caminhos.AppData + @"\app.vglalala.vodka-rdna\logs\launcher.log" };
@@ -2639,7 +2671,7 @@ class Launcher : Form {
     // locais reais conferidos; Suspect/WingVIn/mandy/ReVive ainda
     // presumidos ate a 1a abertura confirmar (01/01/2027)
     var todas = new Dictionary<string, string> {
-      { "Bogdy", Caminhos.LocalAppData + @"\VIctoryBogdy\data\7952987A\saves" },
+      { "Bogdy", Caminhos.BogdyRaiz + @"\data\7952987A\saves" },
       { "vodka-continued", Caminhos.VodkaContDir + @"\data\7952987A\saves" },
       { "Suspect", Caminhos.LocalAppData + @"\Suspect\native\home\data\7952987A\saves" },
       { "Darner", Caminhos.LocalAppData + @"\darner\data\7952987A\saves" },
