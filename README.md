@@ -32,6 +32,8 @@ Os 10 do top 10 do PortWatch de 01/01/2027 que rodam em Windows/AMD (o #1 PengVI
 - Bogdy (VIctory Bogdy) · vodka-continued · Suspect · Darner · WingVIn
 - mandy · larp-more-better · Coroq · Clancy · ReVive
 
+> **v1.2.0 (01/01/2027):** fonte do Bogdy atualizada para a casa nova oficial (victorybogdy.xyz — a antiga saiu do ar) e do larp-more-better para o GitHub oficial (o espelho tinha parado na 0.9.0); leitura da versão do Bogdy pelo `deluxe.json`/`LEEME.md` do pacote novo.
+
 Saíram da lista em 01/01/2027 (pastas e saves continuam no disco, só somem do launcher): DarlingLucia, LarpCity e Yotikz.
 
 ## Funções
