@@ -1,4 +1,9 @@
-﻿// GTA 6 - Ports: launcher proprio do Marcio (versao 1.3.0)
+﻿// GTA 6 - Ports: launcher proprio do Marcio (versao 1.3.1)
+// v1.3.1 (01/01/2027, pedido dele 18:18): progresso do save no
+// launcher (% de conclusao total + missao, lidos do cabecalho do
+// save; o % so da historia fica na parte cifrada e nao e exposto)
+// e fim do falso conflito: saves identicos (mesma assinatura)
+// vindos de sincronizacao nao sao conflito.
 // v1.3.0 (01/01/2027, 10 ideias do Codex+Antigravity aprovadas):
 // canario de log/save, catalogo remoto de fontes, protecao do
 // save-mestre, health-check pos-update, engasgos no card, aviso
@@ -30,15 +35,15 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("GTA 6 - Ports")]
 [assembly: AssemblyProduct("GTA 6 - Ports Launcher")]
 [assembly: AssemblyDescription("Launcher dos ports comunitarios do GTA 6 no Windows")]
-[assembly: AssemblyVersion("1.3.0.0")]
-[assembly: AssemblyFileVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.3.1.0")]
+[assembly: AssemblyFileVersion("1.3.1.0")]
 
 // Versao do proprio launcher (27/12/2026, pedido do Marcio p/ o primo
 // sempre ter a mesma versao que ele): subir aqui a cada release nova
 // no GitHub, com a tag v<versao> e os assets GTA6-Ports.exe +
 // GTA6-Ports.exe.sha256. Sem isso o auto-update nao enxerga a nova.
 static class VersaoLauncher {
-  public const string Atual = "1.3.0";
+  public const string Atual = "1.3.1";
   public const string Repo = "sugyua/gta6-ports-launcher";
   // so p/ teste do auto-update (--versao-simulada=0.9.0): finge ser
   // uma versao antiga p/ a verificacao achar a release nova de verdade
@@ -2040,6 +2045,7 @@ class Launcher : Form {
     }
   }
   void AtualizarCardsInfo() {
+    AtualizarProgressoSave();
     string[] versoesAtuais = Versoes();
     for (int i = 0; i < Nomes.Length; i++) {
       if (cards[i] == null) continue;
@@ -2881,6 +2887,134 @@ class Launcher : Form {
     } catch { }
     return maisNovo;
   }
+  // v1.3.1: progresso do save lido do cabecalho SARC (float no
+  // offset 344 = % de conclusao total; titulo da missao em UTF-16).
+  // O % so da historia (o ~30% da tela do jogo) fica na parte
+  // cifrada do save: o jogo nao expoe, entao nao inventamos.
+  // Retorna null se nenhum save legivel; senao [pct, titulo, data].
+  string[] LerProgressoSave(string pasta) {
+    try {
+      if (pasta == null || !Directory.Exists(pasta)) return null;
+      string[] melhor = null; double melhorPct = -1;
+      DateTime melhorData = DateTime.MinValue;
+      foreach (string f in Directory.GetFiles(pasta, "0",
+          SearchOption.AllDirectories)) {
+        string dirVersao = Path.GetDirectoryName(f);
+        string dirSlot = Path.GetDirectoryName(dirVersao);
+        if (dirSlot == null ||
+            !Path.GetFileName(dirSlot).StartsWith("SARC",
+              StringComparison.OrdinalIgnoreCase)) continue;
+        byte[] head = new byte[512];
+        int lidos;
+        using (var fs = File.OpenRead(f)) lidos = fs.Read(head, 0, 512);
+        if (lidos < 348) continue;
+        double pct = BitConverter.ToSingle(head, 344);
+        if (double.IsNaN(pct) || pct <= 0 || pct > 100) continue;
+        DateTime data = File.GetLastWriteTime(f);
+        if (pct < melhorPct - 0.001) continue;
+        if (Math.Abs(pct - melhorPct) <= 0.001 && data <= melhorData)
+          continue;
+        string bruto = Encoding.Unicode.GetString(head, 0x20, 0x160);
+        var m = Regex.Match(bruto, "[ -~\u00C0-\u00FF]{4,}");
+        melhorPct = pct; melhorData = data;
+        melhor = new string[] {
+          pct.ToString("0.00", System.Globalization.CultureInfo
+            .InvariantCulture).Replace(".", ","),
+          m.Success ? m.Value.Trim() : "",
+          data.ToString("dd/MM HH:mm") };
+      }
+      return melhor;
+    } catch { return null; }
+  }
+  // texto curto do progresso principal (save-mestre; se nao der,
+  // o port com save mais novo). "" se nenhum save legivel.
+  string TextoProgressoSave() {
+    try {
+      var pastas = PastasSave();
+      string[] prog = LerProgressoSave(pastas["save-mestre"]);
+      if (prog == null) {
+        DateTime maisNovo = DateTime.MinValue; string pastaNova = null;
+        foreach (var kv in pastas) {
+          if (kv.Key == "save-mestre") continue;
+          DateTime t = SaveMaisNovoEm(kv.Value);
+          if (t > maisNovo) { maisNovo = t; pastaNova = kv.Value; }
+        }
+        prog = LerProgressoSave(pastaNova);
+      }
+      if (prog == null) return "";
+      return prog[0] + "% de conclusão total" +
+        (prog[1] != "" ? " · " + prog[1] : "") +
+        " · save de " + prog[2];
+    } catch { return ""; }
+  }
+  // v1.3.1: assinatura do conteudo do save (arquivos SARC/Player/
+  // Settings, caminho relativo + tamanho + SHA-256). Saves vindos
+  // da mesma sincronizacao tem assinatura igual = nao e conflito.
+  string AssinaturaSave(string pasta) {
+    try {
+      if (pasta == null || !Directory.Exists(pasta)) return "";
+      var arquivos = new List<string>();
+      foreach (string f in Directory.GetFiles(pasta, "*",
+          SearchOption.AllDirectories)) {
+        string rel = f.Substring(pasta.Length).TrimStart('\\', '/');
+        if (rel.IndexOf("-backup-", StringComparison.OrdinalIgnoreCase) >= 0 ||
+            rel.IndexOf("-suspeito-", StringComparison.OrdinalIgnoreCase) >= 0 ||
+            rel.IndexOf("saves-teste", StringComparison.OrdinalIgnoreCase) >= 0)
+          continue;
+        arquivos.Add(rel);
+      }
+      arquivos.Sort(StringComparer.OrdinalIgnoreCase);
+      using (var sha = SHA256.Create()) {
+        var sb = new StringBuilder();
+        foreach (string rel in arquivos) {
+          string f = Path.Combine(pasta, rel);
+          byte[] h;
+          using (var fs = File.OpenRead(f)) h = sha.ComputeHash(fs);
+          sb.Append(rel).Append('|').Append(new FileInfo(f).Length)
+            .Append('|').Append(BitConverter.ToString(h)).Append('\n');
+        }
+        byte[] total = sha.ComputeHash(Encoding.UTF8.GetBytes(sb.ToString()));
+        return BitConverter.ToString(total).Replace("-", "").Substring(0, 16);
+      }
+    } catch { return ""; }
+  }
+  // agrupa nomes pela assinatura: 1 grupo = sem conflito de verdade
+  static Dictionary<string, List<string>> AgruparPorAssinatura(
+      List<string> nomes, Dictionary<string, string> assinaturas) {
+    var grupos = new Dictionary<string, List<string>>();
+    foreach (string nome in nomes) {
+      string a;
+      if (!assinaturas.TryGetValue(nome, out a) || a == "") a = "?" + nome;
+      List<string> g;
+      if (!grupos.TryGetValue(a, out g)) { g = new List<string>(); grupos[a] = g; }
+      g.Add(nome);
+    }
+    return grupos;
+  }
+  // atualiza os rotulos de progresso (Jogar, Save e barra lateral)
+  void AtualizarProgressoSave() {
+    try {
+      string texto = TextoProgressoSave();
+      if (paginas[0] != null) {
+        var sub = FilhoNome(paginas[0], "subtituloPagina") as Label;
+        if (sub != null)
+          sub.Text = Ativos().Count + " ports, um save. Escolha e entre em Leonida." +
+            (texto != "" ? "  Save: " + texto.Replace(" de conclusão total", "% total")
+              .Replace("%%", "%") + "." : "");
+      }
+      if (paginas[3] != null) {
+        var rot = FilhoNome(paginas[3], "progressoSave") as Label;
+        if (rot != null)
+          rot.Text = texto != "" ? "Progresso atual: " + texto
+            : "Progresso atual: nenhum save legível ainda.";
+      }
+      if (barraLateral != null) {
+        var rot2 = FilhoNome(barraLateral, "progressoSidebar") as Label;
+        if (rot2 != null)
+          rot2.Text = texto != "" ? "save: " + texto.Split('·')[0].Trim() : "";
+      }
+    } catch { }
+  }
   void FotografarSaves() {
     saveBaseline.Clear();
     foreach (var kv in PastasSave()) saveBaseline[kv.Key] = SaveMaisNovoEm(kv.Value);
@@ -2906,6 +3040,41 @@ class Launcher : Form {
         carimbos[kv.Key] = agora;
       }
       if (mudaram.Count == 0) return;
+      // v1.3.1: saves identicos (mesma assinatura) vindos de uma
+      // sincronizacao nao sao conflito. Se todos os que mudaram tem
+      // o mesmo conteudo do save-mestre, nem pergunta: ja esta tudo
+      // sincronizado, so atualiza a baseline em silencio.
+      var pastasAgora = PastasSave();
+      var assinaturas = new Dictionary<string, string>();
+      foreach (string nome in mudaram)
+        assinaturas[nome] = AssinaturaSave(pastasAgora[nome]);
+      string assinaturaMestre = AssinaturaSave(pastasAgora["save-mestre"]);
+      var grupos = AgruparPorAssinatura(mudaram, assinaturas);
+      if (grupos.Count == 1 && assinaturaMestre != "" &&
+          assinaturas[mudaram[0]] == assinaturaMestre) {
+        foreach (string nome in mudaram) {
+          Config.Extra["saveperguntado:" + nome] =
+            carimbos[nome].Ticks.ToString();
+          saveBaseline[nome] = carimbos[nome];
+        }
+        try { Config.Salvar(); } catch { }
+        Log("Save automatico: " + mudaram.Count +
+          " port(s) com o mesmo save do save-mestre (sincronizacao); " +
+          "sem conflito, nada a fazer.");
+        AtualizarProgressoSave();
+        return;
+      }
+      // mesmo conteudo entre si (mas diferente do mestre): trata
+      // como um save so, pergunta uma vez pela fonte mais nova
+      if (grupos.Count == 1 && mudaram.Count > 1) {
+        string fonteUnica = mudaram[0];
+        foreach (string nome in mudaram)
+          if (carimbos[nome] > carimbos[fonteUnica]) fonteUnica = nome;
+        Log("Save automatico: " + mudaram.Count +
+          " ports com save identico; tratando como um so (" +
+          fonteUnica + ").");
+        mudaram = new List<string> { fonteUnica };
+      }
       // marca como perguntado e atualiza a baseline ANTES do dialogo:
       // mesmo se algo disparar de novo, nao pergunta outra vez.
       foreach (string nome in mudaram) {
@@ -2928,7 +3097,7 @@ class Launcher : Form {
           else Log("Save automatico: sincronizacao recusada por voce.");
         } else {
           var sb = new StringBuilder();
-          sb.AppendLine("Mais de um save mudou, então não vou decidir sozinho:");
+          sb.AppendLine("Saves diferentes mudaram, então não vou decidir sozinho:");
           foreach (string nome in mudaram)
             sb.AppendLine("• " + nome + ": " +
               carimbos[nome].ToString("dd/MM HH:mm:ss"));
@@ -5490,6 +5659,12 @@ class Launcher : Form {
     bt.Location = new Point(368, 148);
     bt.Click += (s, e) => JogarComCopiaDoSave();
     caixa.Controls.Add(bt);
+    var rotProg = Rotulo(p, "", 38, 104, 12, true, Tema.Dourado);
+    rotProg.Name = "progressoSave";
+    caixa.Location = new Point(36, 148);
+    Rotulo(p, "O % só da história (o que a tela do jogo mostra) fica na parte cifrada do save, " +
+      "então o launcher mostra o % de conclusão total e a missão, que o save expõe.",
+      38, 132, 9.5f, false, Tema.Suave);
     Rotulo(caixa, "Proteção do save-mestre: save vazio ou muito menor não substitui sem você confirmar; " +
       "antes de trocar, um snapshot do mestre fica guardado (últimos 10). " +
       "No teste com cópia, o progresso só vira principal se você aprovar ao fechar.",
@@ -5562,6 +5737,8 @@ class Launcher : Form {
         Log("Save copiado para " + kv.Key);
       }
       Log("Save sincronizado em todos os ports (backup so do save).");
+      try { BeginInvoke(new Action(() => {
+        AtualizarProgressoSave(); FotografarSaves(); })); } catch { }
       Avisar("Save sincronizado",
         "Progresso do " + fonteNome + " em todos os ports e no save-mestre.");
     } catch (Exception ex) { Log("Save: ERRO - " + ex.Message); }
@@ -6116,10 +6293,12 @@ class Launcher : Form {
           l.Location = new Point(28, H - (int)(178 * fs));
         } else if (l.Text.StartsWith("RX 7800")) l.Location = new Point(28, H - (int)(84 * fs));
         else if (l.Text.StartsWith("meta:")) l.Location = new Point(28, H - (int)(60 * fs));
+        else if (l.Name == "progressoSidebar") l.Location = new Point(28, H - (int)(36 * fs));
         else l.Location = new Point(28, l.Text.StartsWith("GTA 6") ? (int)(94 * fs) : (int)(118 * fs));
         l.Width = sidebarW - 44;
         // janela baixa: rodape some antes de sobrepor o botao do launcher
-        if (l.Text.StartsWith("RX 7800") || l.Text.StartsWith("meta:"))
+        if (l.Text.StartsWith("RX 7800") || l.Text.StartsWith("meta:") ||
+            l.Name == "progressoSidebar")
           l.Visible = H - (int)(178 * fs) > navY + 6 * (navH + 8) + 8;
       }
       if (botaoAtualizarLauncher != null) {
@@ -6381,7 +6560,20 @@ class Launcher : Form {
     if (filhos.Count < 3) return;
     var caixa = filhos[2];
     int caixaH = Limitar((int)(paginaH * 0.42), 240, 460);
-    caixa.Bounds = new Rectangle(m, (int)(108 * fs), conteudoW - m * 2, caixaH);
+    // v1.3.1: progresso do save acima da caixa
+    var rotProgSave = FilhoNome(p, "progressoSave");
+    if (rotProgSave != null) {
+      rotProgSave.Location = new Point(m + 2, (int)(104 * fs));
+      rotProgSave.Width = conteudoW - m * 2;
+    }
+    foreach (Control c in filhos) {
+      var l = c as Label;
+      if (l != null && l.Text.StartsWith("O % só da história")) {
+        l.Location = new Point(m + 2, (int)(130 * fs));
+        l.Width = conteudoW - m * 2;
+      }
+    }
+    caixa.Bounds = new Rectangle(m, (int)(162 * fs), conteudoW - m * 2, caixaH);
     int bxSave = 34;
     foreach (Control c in caixa.Controls) {
       if (c is BotaoPilula) {
@@ -6517,6 +6709,7 @@ class Launcher : Form {
     AtualizarBotaoLauncher();
     Rotulo(sidebar, "RX 7800 XT · AMD", 28, 716, 9.5f, true, Tema.Suave);
     Rotulo(sidebar, "meta: 30 FPS + FG 2× = 60", 28, 738, 9, false, Tema.Suave);
+    Rotulo(sidebar, "", 28, 760, 9, true, Tema.Dourado).Name = "progressoSidebar";
 
     // faixa rosa/roxa no topo do conteudo
     var faixa = new Panel();
@@ -6719,6 +6912,51 @@ class Launcher : Form {
         }
         return;
       }
+    }
+    // teste sem janela da v1.3.1 (--v131-texto): progresso do save
+    // e assinaturas (falso conflito) gravando v131-teste.txt.
+    foreach (string a in Environment.GetCommandLineArgs()) {
+      if (a != "--v131-texto") continue;
+      var sb131 = new StringBuilder();
+      try {
+        Config.Carregar();
+        var launcher131 = new Launcher();
+        sb131.AppendLine("progresso: " + launcher131.TextoProgressoSave());
+        var pastas131 = launcher131.PastasSave();
+        var assin131 = new Dictionary<string, string>();
+        foreach (var kv in pastas131) {
+          assin131[kv.Key] = launcher131.AssinaturaSave(kv.Value);
+          string[] prog131 = launcher131.LerProgressoSave(kv.Value);
+          sb131.AppendLine(kv.Key + " assinatura " + assin131[kv.Key] +
+            " progresso " + (prog131 == null ? "sem leitura"
+              : prog131[0] + "% " + prog131[1] + " " + prog131[2]));
+        }
+        var nomes131 = new List<string>(assin131.Keys);
+        var grupos131 = AgruparPorAssinatura(nomes131, assin131);
+        sb131.AppendLine("grupos de conteudo distinto: " + grupos131.Count);
+        foreach (var g in grupos131)
+          sb131.AppendLine("grupo " + g.Key + ": " +
+            string.Join(", ", g.Value.ToArray()));
+        // simulacao do print dele: 9 ports mesmo conteudo = 1 grupo
+        var simNomes = new List<string> { "Bogdy", "Coroq", "Clancy" };
+        var simAssin = new Dictionary<string, string> {
+          { "Bogdy", "abc" }, { "Coroq", "abc" }, { "Clancy", "abc" } };
+        sb131.AppendLine("simulacao identicos: " +
+          AgruparPorAssinatura(simNomes, simAssin).Count +
+          " grupo (esperado 1)");
+        simAssin["Clancy"] = "xyz";
+        sb131.AppendLine("simulacao diferentes: " +
+          AgruparPorAssinatura(simNomes, simAssin).Count +
+          " grupos (esperado 2)");
+      } catch (Exception ex) {
+        sb131.AppendLine("ERRO: " + ex.Message);
+      }
+      try {
+        File.WriteAllText(Path.Combine(
+          AppDomain.CurrentDomain.BaseDirectory, "v131-teste.txt"),
+          sb131.ToString());
+      } catch { }
+      return;
     }
     // teste sem janela da v1.3.0 (--v130-texto): prova catalogo,
     // engasgos, health-check, canario, protecao, export e diagnostico
