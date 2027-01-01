@@ -32,6 +32,8 @@ Os 10 do top 10 do PortWatch de 01/01/2027 que rodam em Windows/AMD (o #1 PengVI
 - Bogdy (VIctory Bogdy) · vodka-continued · Suspect · Darner · WingVIn
 - mandy · larp-more-better · Coroq · Clancy · ReVive
 
+> **v1.3.0 (01/01/2027):** as 10 melhorias pedidas ao Codex e ao Antigravity: **canário de log/save** (se um port parar de gravar onde o launcher espera, ele avisa e mostra os caminhos candidatos recentes para confirmar o novo local), **catálogo remoto de fontes** (`catalogo-fontes.json` neste repo — port que mudar de casa é corrigido aqui, sem release nova do launcher; cópia local e endereços embutidos são o fallback), **proteção do save-mestre** (save vazio/muito menor não substitui sem confirmação; snapshots dos últimos 10), **health-check pós-update** (executável, versão e escrita no save conferidos antes de liberar o Jogar), **engasgos no card** (% das amostras da última sessão acima de 33,3 ms), **aviso quando cada coisa terminar** (balão do Windows por atualização/compilação + resumo do lote), **exportar/importar configuração** em 1 clique (ordem, fixados, avisos e gráficos — para passar para outro PC), **jogar com cópia do save** (sessão de teste isolada; ao fechar, você escolhe se o progresso vira o principal), **fixar versão por port** (cadeado no card; o Atualizar todos pula) e **diagnóstico copiável** (resumo limpo, sem token e sem caminho pessoal).
+
 > **v1.2.1 (01/01/2027):** Bogdy 3.5 (deluxe) mudou log, save, settings e cache para `VIctoryBogdy\deluxe\` — o launcher agora lê os caminhos novos (com fallback para o antigo), então a média de FPS do card e o save automático voltam a funcionar no Bogdy.
 
 > **v1.2.0 (01/01/2027):** fonte do Bogdy atualizada para a casa nova oficial (victorybogdy.xyz — a antiga saiu do ar) e do larp-more-better para o GitHub oficial (o espelho tinha parado na 0.9.0); leitura da versão do Bogdy pelo `deluxe.json`/`LEEME.md` do pacote novo.
@@ -53,6 +55,8 @@ Saíram da lista em 01/01/2027 (pastas e saves continuam no disco, só somem do 
 - **Avisos de versão nova**: mesmo com o launcher fechado, uma tarefa do Windows avisa quando sai versão nova de port, sem repetir o mesmo aviso. Liga/desliga na aba Atualizações.
 - **Port morto**: port há mais de 3 dias sem atualização **e** fora do PortWatch gera aviso ao abrir, perguntando se quer apagar (preservando o save).
 - **Janela**: redimensionável e maximizável, layout responsivo (ultrawide 3440×1440, 1920×1080 e janelas menores, com rolagem quando precisa), lembra tamanho, posição e estado maximizado.
+
+- **v1.3.0**: canário de log/save com candidatos para confirmar caminho novo; catálogo remoto de fontes; proteção do save-mestre com snapshots (últimos 10); health-check depois de atualizar/baixar; engasgos no card; aviso do Windows a cada item terminado e resumo do lote; exportar/importar configuração (aba Pastas); jogar com cópia do save para testar versão nova sem risco; cadeado para fixar a versão de um port; botão Copiar diagnóstico (aba Pastas).
 
 ## Backup: só o save
 
