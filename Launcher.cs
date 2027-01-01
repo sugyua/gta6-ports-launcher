@@ -1,4 +1,4 @@
-// GTA 6 - Ports: launcher proprio do Marcio (versao 1.1.0)
+// GTA 6 - Ports: launcher proprio do Marcio (versao 1.2.0)
 // Auto-update: o botao "Atualizar o launcher" (barra lateral) confere
 // a release mais nova em github.com/sugyua/gta6-ports-launcher, baixa
 // o exe, confere o SHA-256 publicado, troca o exe atual (o antigo vira
@@ -25,15 +25,15 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("GTA 6 - Ports")]
 [assembly: AssemblyProduct("GTA 6 - Ports Launcher")]
 [assembly: AssemblyDescription("Launcher dos ports comunitarios do GTA 6 no Windows")]
-[assembly: AssemblyVersion("1.1.0.0")]
-[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyFileVersion("1.2.0.0")]
 
 // Versao do proprio launcher (27/12/2026, pedido do Marcio p/ o primo
 // sempre ter a mesma versao que ele): subir aqui a cada release nova
 // no GitHub, com a tag v<versao> e os assets GTA6-Ports.exe +
 // GTA6-Ports.exe.sha256. Sem isso o auto-update nao enxerga a nova.
 static class VersaoLauncher {
-  public const string Atual = "1.1.0";
+  public const string Atual = "1.2.0";
   public const string Repo = "sugyua/gta6-ports-launcher";
   // so p/ teste do auto-update (--versao-simulada=0.9.0): finge ser
   // uma versao antiga p/ a verificacao achar a release nova de verdade
@@ -1184,11 +1184,17 @@ class Launcher : Form {
     return "?";
   }
   string VersaoBogdy() {
-    try {
-      string t = File.ReadAllText(Caminhos.BogdyDir + @"\README.md");
-      var m = Regex.Match(t, @"Bogdy V?([\d]+(?:\.[\d]+)*(?:-[\w.]+)?)");
-      if (m.Success) return m.Groups[1].Value;
-    } catch { }
+    // pacote 3.5+: versao no deluxe.json e titulo no LEEME.md
+    // (o README.md velho ficou na pasta e mentia 3.1.1)
+    foreach (string arq in new[] { "deluxe.json", "LEEME.md", "README.md" }) {
+      try {
+        string t = File.ReadAllText(Caminhos.BogdyDir + "\\" + arq);
+        var m = Regex.Match(t, arq == "deluxe.json"
+          ? "\"version\"\\s*:\\s*\"([\\d]+(?:\\.[\\d]+)*(?:-[\\w.]+)?)\""
+          : @"Bogdy V?([\d]+(?:\.[\d]+)*(?:-[\w.]+)?)");
+        if (m.Success) return m.Groups[1].Value;
+      } catch { }
+    }
     return "?";
   }
   string VersaoArquivo(string arquivo, string padrao) {
@@ -3702,10 +3708,13 @@ class Launcher : Form {
   }
   string[] ReleaseBogdy() {
     string json = Util.BaixarTexto(
-      "https://git.victorybogdy.com/api/v1/repos/victory-bogdy/victory-bogdy/releases?limit=10");
+      "https://victorybogdy.xyz/git/api/v1/repos/victory-bogdy/victory-bogdy/releases?limit=15");
     // primeira release vX.Y.Z (pula as do launcher)
     foreach (Match m in Regex.Matches(json, "\"tag_name\"\\s*:\\s*\"(v[\\d]+(?:\\.[\\d]+)*(?:-[\\w.]+)?)\"")) {
       string tag = m.Groups[1].Value;
+      // casa nova (01/01/2027): victorybogdy.xyz; a release NVIDIA
+      // (vX.Y.Z-nvidia) nao serve p/ a RX 7800 XT - pula
+      if (tag.Contains("nvidia")) continue;
       int inicio = m.Index;
       int fim = json.IndexOf("\"tag_name\"", inicio + 10);
       string trecho = fim > 0 ? json.Substring(inicio, fim - inicio) : json.Substring(inicio);
@@ -3725,8 +3734,16 @@ class Launcher : Form {
     return new[] { "?", "", "", "", "", "0" };
   }
   string[] ReleaseLmb() {
-    string json = Util.BaixarTexto(
-      "https://git.gtahub.st/api/v1/repos/larp-more-better/larp-more-better/releases?limit=10");
+    // 01/01/2027: o espelho gtahub parou na 0.9.0 e nao viu a 0.9.1;
+    // a casa oficial e o GitHub, espelho vira reserva
+    string json;
+    try {
+      json = Util.BaixarTexto(
+        "https://api.github.com/repos/larp-more-better/larp-more-better/releases?per_page=10");
+    } catch {
+      json = Util.BaixarTexto(
+        "https://git.gtahub.st/api/v1/repos/larp-more-better/larp-more-better/releases?limit=10");
+    }
     foreach (string trecho in json.Split(new[] { "\"tag_name\"" }, StringSplitOptions.None)) {
       var mt = Regex.Match(trecho, "^\\s*:\\s*\"([^\"]+)\"");
       if (!mt.Success) continue;
@@ -5707,7 +5724,7 @@ static class ChecadorVersoes {
       Config.Carregar();
       if (Config.ExtraDe("avisos", "ligado") != "ligado") return;
       var fontes = new Dictionary<string, string[]> {
-        { "Bogdy", new[] { "https://git.victorybogdy.com/api/v1/repos/victory-bogdy/victory-bogdy/releases?limit=10" } },
+        { "Bogdy", new[] { "https://victorybogdy.xyz/git/api/v1/repos/victory-bogdy/victory-bogdy/releases?limit=15" } },
         { "vodka-continued", new[] {
           "https://git.gtahub.st/api/v1/repos/ClemEsBot1/vodka-continued/releases?limit=10" } },
         { "Suspect", new[] {
@@ -5720,6 +5737,7 @@ static class ChecadorVersoes {
           "https://git.getmandy.ch/api/v1/repos/Mandy/Mandy/releases?limit=10",
           "https://api.github.com/repos/MandyFR/mandy/releases?per_page=10" } },
         { "larp-more-better", new[] {
+          "https://api.github.com/repos/larp-more-better/larp-more-better/releases?per_page=10",
           "https://git.gtahub.st/api/v1/repos/larp-more-better/larp-more-better/releases?limit=10" } },
         { "Coroq", new[] {
           "https://git.gtahub.st/api/v1/repos/InternalEXE/coroq/releases?limit=10" } },
@@ -5753,6 +5771,12 @@ static class ChecadorVersoes {
                 string trecho = fim > 0
                   ? json.Substring(m.Index, fim - m.Index) : json.Substring(m.Index);
                 if (Regex.IsMatch(trecho, "\"draft\"\\s*:\\s*true")) continue;
+                // Bogdy: pula release do launcher dele e a NVIDIA;
+                // vale a do motor AMD (v3.x)
+                string cabeca = trecho.Substring(0,
+                  Math.Min(90, trecho.Length));
+                if (cabeca.Contains("launcher") ||
+                    cabeca.Contains("nvidia")) continue;
                 maisNova = m.Groups[1].Value;
                 break;
               }
@@ -5803,9 +5827,16 @@ static class ChecadorVersoes {
       if (nome == "Clancy")
         return File.ReadAllText(Caminhos.ClancyDir + @"\VERSION").Trim();
       if (nome == "Bogdy") {
-        string t = File.ReadAllText(Caminhos.BogdyDir + @"\README.md");
-        var m = Regex.Match(t, @"Bogdy V?([\d]+(?:\.[\d]+)*(?:-[\w.]+)?)");
-        return m.Success ? m.Groups[1].Value : "?";
+        foreach (string arq in new[] { "deluxe.json", "LEEME.md", "README.md" }) {
+          try {
+            string t = File.ReadAllText(Caminhos.BogdyDir + "\\" + arq);
+            var m = Regex.Match(t, arq == "deluxe.json"
+              ? "\"version\"\\s*:\\s*\"([\\d]+(?:\\.[\\d]+)*(?:-[\\w.]+)?)\""
+              : @"Bogdy V?([\d]+(?:\.[\d]+)*(?:-[\w.]+)?)");
+            if (m.Success) return m.Groups[1].Value;
+          } catch { }
+        }
+        return "?";
       }
       if (nome == "vodka-continued" || nome == "Suspect" ||
           nome == "WingVIn" || nome == "mandy" ||
