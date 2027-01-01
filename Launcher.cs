@@ -1,4 +1,9 @@
-﻿// GTA 6 - Ports: launcher proprio do Marcio (versao 1.2.1)
+﻿// GTA 6 - Ports: launcher proprio do Marcio (versao 1.3.0)
+// v1.3.0 (01/01/2027, 10 ideias do Codex+Antigravity aprovadas):
+// canario de log/save, catalogo remoto de fontes, protecao do
+// save-mestre, health-check pos-update, engasgos no card, aviso
+// por item terminado, exportar/importar config, jogar com copia
+// do save, fixar versao por port e diagnostico copiavel.
 // Auto-update: o botao "Atualizar o launcher" (barra lateral) confere
 // a release mais nova em github.com/sugyua/gta6-ports-launcher, baixa
 // o exe, confere o SHA-256 publicado, troca o exe atual (o antigo vira
@@ -25,15 +30,15 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("GTA 6 - Ports")]
 [assembly: AssemblyProduct("GTA 6 - Ports Launcher")]
 [assembly: AssemblyDescription("Launcher dos ports comunitarios do GTA 6 no Windows")]
-[assembly: AssemblyVersion("1.2.1.0")]
-[assembly: AssemblyFileVersion("1.2.1.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyFileVersion("1.3.0.0")]
 
 // Versao do proprio launcher (27/12/2026, pedido do Marcio p/ o primo
 // sempre ter a mesma versao que ele): subir aqui a cada release nova
 // no GitHub, com a tag v<versao> e os assets GTA6-Ports.exe +
 // GTA6-Ports.exe.sha256. Sem isso o auto-update nao enxerga a nova.
 static class VersaoLauncher {
-  public const string Atual = "1.2.1";
+  public const string Atual = "1.3.0";
   public const string Repo = "sugyua/gta6-ports-launcher";
   // so p/ teste do auto-update (--versao-simulada=0.9.0): finge ser
   // uma versao antiga p/ a verificacao achar a release nova de verdade
@@ -76,7 +81,7 @@ static class Config {
       foreach (Match mf in Regex.Matches(txt, "\"upd:([^\"]+)\"\\s*:\\s*\"([^\"]+)\""))
         AtualizadoSalvo[mf.Groups[1].Value] = mf.Groups[2].Value;
       foreach (Match mf in Regex.Matches(txt,
-          "\"((?:hist|fpsver|tempo|pw|notif|saveperguntado|release|mortoRecusado):[^\"]+|ordem|driver|tempoLogs|avisos|ultimaAbertura|ocultos)\"\\s*:\\s*\"([^\"]*)\""))
+          "\"((?:hist|fpsver|tempo|pw|notif|saveperguntado|release|mortoRecusado|fixado|caminhoLog|caminhoSave|engasgo|saude|canario):[^\"]+|ordem|driver|tempoLogs|avisos|ultimaAbertura|ocultos|testeSave)\"\\s*:\\s*\"([^\"]*)\""))
         Extra[mf.Groups[1].Value] = mf.Groups[2].Value;
       var mj = Regex.Match(txt, "\"janela\"\\s*:\\s*\"([^\"]+)\"");
       if (mj.Success) Janela = mj.Groups[1].Value;
@@ -372,6 +377,57 @@ static class Util {
     } catch { }
     return resultado;
   }
+  // tamanho total + arquivos de uma pasta (save-mestre, protecao)
+  public static long TamanhoPasta(string pasta, out int arquivos) {
+    arquivos = 0; long total = 0;
+    try {
+      if (!Directory.Exists(pasta)) return 0;
+      foreach (string f in Directory.GetFiles(pasta, "*", SearchOption.AllDirectories)) {
+        arquivos++;
+        try { total += new FileInfo(f).Length; } catch { }
+      }
+    } catch { }
+    return total;
+  }
+  // engasgos da ultima sessao do log (v1.3.0): % das amostras de
+  // mundo aberto (draws > 3000) com quadro medio acima de 33,3 ms
+  // (abaixo de 30 FPS de base). Amostra do log e media de ~5 s, nao
+  // quadro a quadro: e o sinal honesto que o log permite.
+  public static double? EngasgosUltimaSessao(string log, out int amostras) {
+    amostras = 0;
+    try {
+      if (log == null || !File.Exists(log)) return null;
+      var msPorSessao = new List<List<double>>();
+      var atual = new List<double>();
+      foreach (string linhaBruta in File.ReadLines(log)) {
+        if (linhaBruta.Contains("SESSION START") ||
+            (linhaBruta.Contains("[launcher] Play ") && linhaBruta.Contains(".exe"))) {
+          if (atual.Count > 0) msPorSessao.Add(atual);
+          atual = new List<double>();
+          continue;
+        }
+        if (!linhaBruta.Contains(" fps,")) continue;
+        string linha = Regex.Replace(linhaBruta, "\x1b\\[[0-9;]*m", "");
+        var m = Regex.Match(linha, @"([\d.]+) fps,\s*([\d.]+) ms/frame[^\n]*?(\d+) draws");
+        if (!m.Success) continue;
+        if (int.Parse(m.Groups[3].Value) <= 3000) continue;
+        double ms;
+        if (double.TryParse(m.Groups[2].Value,
+            System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture, out ms))
+          atual.Add(ms);
+      }
+      if (atual.Count > 0) msPorSessao.Add(atual);
+      for (int i = msPorSessao.Count - 1; i >= 0; i--) {
+        if (msPorSessao[i].Count < 5) continue;
+        int ruins = 0;
+        foreach (double ms in msPorSessao[i]) if (ms > 33.3) ruins++;
+        amostras = msPorSessao[i].Count;
+        return 100.0 * ruins / amostras;
+      }
+      return null;
+    } catch { return null; }
+  }
   public static double? FpsMediano(string log) {
     try {
       if (!File.Exists(log)) return null;
@@ -564,6 +620,9 @@ class CardPort : Control {
   public double FpsValor = -1; // -1 = sem medicao
   public bool FpsAmarelo = false; // media de versao antiga, atual sem medir
   public string ShaderTexto = "", TempoTexto = "";
+  public string EngasgoTexto = ""; // v1.3.0: % de amostras > 33,3 ms
+  public bool Fixado = false;      // v1.3.0: versao fixada (cadeado)
+  public BotaoPilula BotaoFixar;
   public int ShaderOk = -1; // 1 pronto, 0 falta compilar, -1 neutro
   // compilacao de shaders no card (pedido dele 25/12 16h40): animacao +
   // contagem real X de Y, faltando e porcentagem
@@ -602,6 +661,12 @@ class CardPort : Control {
     BotaoJogar.Size = new Size(280, 44);
     BotaoJogar.Location = new Point(18, 188);
     Controls.Add(BotaoJogar);
+    BotaoFixar = new BotaoPilula();
+    BotaoFixar.Text = "🔓";
+    BotaoFixar.CorFundo = Color.FromArgb(36, 37, 44);
+    BotaoFixar.Size = new Size(46, 34);
+    BotaoFixar.Location = new Point(252, 30);
+    Controls.Add(BotaoFixar);
   }
   float Escala() {
     return Math.Max(0.92f, Math.Min(1.28f,
@@ -618,6 +683,14 @@ class CardPort : Control {
     BotaoJogar.Size = new Size(Width - margem * 2, bh);
     BotaoJogar.Location = new Point(margem, Height - bh - (int)(14 * fs));
     BotaoJogar.Font = Tema.F(11.5f * fs, true);
+    if (BotaoFixar != null) {
+      int bw = (int)(46 * fs), bh2 = (int)(34 * fs);
+      BotaoFixar.Size = new Size(bw, bh2);
+      BotaoFixar.Location = new Point(Width - margem - bw, (int)(26 * fs));
+      BotaoFixar.Font = Tema.F(11f * fs, true);
+      BotaoFixar.Text = Fixado ? "🔒" : "🔓";
+      BotaoFixar.CorFundo = Fixado ? Tema.Roxo : Color.FromArgb(36, 37, 44);
+    }
   }
   string Iniciais() {
     if (string.IsNullOrEmpty(Nome)) return "VI";
@@ -676,7 +749,7 @@ class CardPort : Control {
     Texto(g, Iniciais(), 13, true, Color.White, rChip.X, rChip.Y,
       rChip.Width, rChip.Height, fs, false, true);
     int xTexto = margem + chip + (int)(12 * fs);
-    int larguraCab = Width - xTexto - margem;
+    int larguraCab = Width - xTexto - margem - (int)(52 * fs);
     Texto(g, Nome, 17, true, Tema.Texto, xTexto, yTopo,
       larguraCab, 28 * fs, fs, false);
     string selo = (Selo ?? "").Replace("% PORTWATCH", "% PortWatch")
@@ -694,7 +767,7 @@ class CardPort : Control {
     int yAtualizado = yBotao - (int)(20 * fs);
     int yStatus = yAtualizado - (int)(18 * fs);
     int yBarra = yStatus - (int)(12 * fs);
-    int yFps = yBarra - (int)(46 * fs);
+    int yFps = yBarra - (int)(58 * fs);
     int yDivisor = yTopo + (int)(70 * fs);
     if (yDivisor < yFps - 8 * fs) {
       using (var caneta = new Pen(Color.FromArgb(46, 47, 54), 1))
@@ -718,6 +791,10 @@ class CardPort : Control {
       if (!string.IsNullOrEmpty(FpsAnteriorTexto))
         Texto(g, FpsAnteriorTexto, 8.5f, false, Tema.Suave, xDir,
           yFps + (FpsAmarelo ? 29 : 17) * fs, larguraDir, 15 * fs, fs, true);
+      if (!string.IsNullOrEmpty(EngasgoTexto))
+        Texto(g, EngasgoTexto, 8.5f, true,
+          EngasgoTexto.Contains("⚠") ? Color.FromArgb(255, 176, 66) : Tema.Suave,
+          xDir, yFps + (FpsAmarelo ? 42 : 31) * fs, larguraDir, 15 * fs, fs, true);
       // barra da meta: 30 de base (= 60 exibidos com FG 2x)
       int barraH = Math.Max(5, (int)(6 * fs));
       var rBarra = new Rectangle(margem, yBarra, larguraTexto, barraH);
@@ -1102,6 +1179,70 @@ class JanelaProgresso : Form {
   }
 }
 
+// Janela de escolha em lista (v1.3.0): candidatos do canario de
+// log/save e escolha do port p/ jogar com copia do save.
+class JanelaCandidatos : Form {
+  public string[] Escolhido;
+  ListBox lista;
+  List<string[]> itens;
+  public JanelaCandidatos(string titulo, string texto, List<string[]> itens) {
+    this.itens = itens;
+    Text = titulo;
+    ClientSize = new Size(760, 520);
+    StartPosition = FormStartPosition.CenterParent;
+    BackColor = Tema.Fundo;
+    ForeColor = Tema.Texto;
+    FormBorderStyle = FormBorderStyle.Sizable;
+    var rotulo = new Label();
+    rotulo.Text = texto;
+    rotulo.Font = Tema.F(10.5f, false);
+    rotulo.ForeColor = Tema.Texto;
+    rotulo.Location = new Point(20, 16);
+    rotulo.Size = new Size(720, 110);
+    Controls.Add(rotulo);
+    lista = new ListBox();
+    lista.Location = new Point(20, 132);
+    lista.Size = new Size(720, 300);
+    lista.BackColor = Color.FromArgb(15, 15, 18);
+    lista.ForeColor = Tema.Texto;
+    lista.Font = new Font("Consolas", 9.5f);
+    lista.BorderStyle = BorderStyle.None;
+    foreach (string[] item in itens)
+      lista.Items.Add("[" + item[0] + "] " + item[1] + "   (" + item[2] + ")");
+    if (lista.Items.Count > 0) lista.SelectedIndex = 0;
+    lista.DoubleClick += (s2, e2) => Confirmar();
+    Controls.Add(lista);
+    var confirmar = new BotaoPilula();
+    confirmar.Text = "Confirmar escolha";
+    confirmar.CorFundo = Tema.Roxo;
+    confirmar.Size = new Size(240, 46);
+    confirmar.Location = new Point(20, 448);
+    confirmar.Click += (s2, e2) => Confirmar();
+    Controls.Add(confirmar);
+    var cancelar = new BotaoPilula();
+    cancelar.Text = "Cancelar";
+    cancelar.CorFundo = Color.FromArgb(36, 37, 44);
+    cancelar.Size = new Size(180, 46);
+    cancelar.Location = new Point(280, 448);
+    cancelar.Click += (s2, e2) => { DialogResult = DialogResult.Cancel; Close(); };
+    Controls.Add(cancelar);
+    Resize += (s2, e2) => {
+      rotulo.Width = ClientSize.Width - 40;
+      lista.Size = new Size(ClientSize.Width - 40,
+        Math.Max(120, ClientSize.Height - 220));
+      confirmar.Top = ClientSize.Height - 66;
+      cancelar.Top = ClientSize.Height - 66;
+    };
+  }
+  void Confirmar() {
+    int i = lista.SelectedIndex;
+    if (i < 0 || i >= itens.Count) return;
+    Escolhido = itens[i];
+    DialogResult = DialogResult.OK;
+    Close();
+  }
+}
+
 class Launcher : Form {
   // Top 10 do PortWatch de 01/01/2027 (Windows/AMD): #2 Bogdy,
   // #3 vodka-continued, #4 Suspect, #5 Darner, #6 WingVIn, #7 mandy,
@@ -1186,6 +1327,8 @@ class Launcher : Form {
   bool fechamentoJogoEmAndamento;
   bool dialogoSaveAberto;
   List<string> filaShaders = new List<string>();
+  NotifyIcon iconeAviso; // v1.3.0: aviso por item terminado
+  Dictionary<string, Action> abrirPorNome = new Dictionary<string, Action>();
   bool filaCancelada;
   Action<string> aoTerminarShaders;
 
@@ -1518,6 +1661,19 @@ class Launcher : Form {
     return 0;
   }
   static string[] LogsDoPort(string nome) {
+    // v1.3.0 canario: caminho de log confirmado por ele vem primeiro
+    string confirmadoLog = Config.ExtraDe("caminhoLog:" + nome, "");
+    if (confirmadoLog != "") {
+      if (File.Exists(confirmadoLog)) return new[] { confirmadoLog };
+      if (Directory.Exists(confirmadoLog)) {
+        try {
+          var logsConfirmados = Directory.GetFiles(confirmadoLog, "*.log");
+          Array.Sort(logsConfirmados, (x, y) =>
+            File.GetLastWriteTime(y).CompareTo(File.GetLastWriteTime(x)));
+          if (logsConfirmados.Length > 0) return logsConfirmados;
+        } catch { }
+      }
+    }
     if (nome == "Clancy") return new[] {
       Caminhos.ClancyDir + @"\logs\play.log", Caminhos.ClancyDir + @"\logs\play.log.err" };
     if (nome == "Bogdy") {
@@ -1894,6 +2050,19 @@ class Launcher : Form {
       cards[i].ShaderTexto = textoShader;
       int minutos = TempoMinutos(Nomes[i]);
       cards[i].TempoTexto = minutos > 0 ? FormatarTempo(minutos) : "";
+      // v1.3.0: engasgos da ultima sessao + cadeado + health-check
+      cards[i].Fixado = Fixado(Nomes[i]);
+      if (cards[i].BotaoFixar != null) {
+        cards[i].BotaoFixar.Text = cards[i].Fixado ? "🔒" : "🔓";
+        cards[i].BotaoFixar.CorFundo = cards[i].Fixado
+          ? Tema.Roxo : Color.FromArgb(36, 37, 44);
+        cards[i].BotaoFixar.Invalidate();
+      }
+      cards[i].EngasgoTexto = TextoEngasgos(Nomes[i]);
+      string saudeCard = Config.ExtraDe("saude:" + Nomes[i], "");
+      if (saudeCard.StartsWith("problema|"))
+        cards[i].AtualizadoTexto = "⚠ health-check: " +
+          saudeCard.Substring(9);
       string pw = Config.ExtraDe("pw:" + Nomes[i], "");
       if (pw != "") {
         string[] partes = pw.Split('|');
@@ -2688,6 +2857,11 @@ class Launcher : Form {
       { "Kelvaroq", Caminhos.KelvaroqDir + @"\data\7952987A\saves" },
       { "save-mestre", Caminhos.JogoDir + @"\save-mestre\7952987A\saves" }
     };
+    // v1.3.0 canario: caminho de save confirmado por ele tem prioridade
+    foreach (string nomeSave in new List<string>(todas.Keys)) {
+      string confirmadoSave = Config.ExtraDe("caminhoSave:" + nomeSave, "");
+      if (confirmadoSave != "") todas[nomeSave] = confirmadoSave;
+    }
     // so os ativos + save-mestre (reserva/oculto nao recebe save)
     var ativos = Ativos();
     var resultado = new Dictionary<string, string>();
@@ -2800,6 +2974,8 @@ class Launcher : Form {
     finally { fechamentoJogoEmAndamento = false; }
   }
   void AoFecharJogoInterno() {
+    string nomeSessao = portJogando;
+    DateTime inicioSessao = inicioJogo;
     RegistrarHistorico();
     MostrarFps();
     AtualizarCardsInfo();
@@ -2843,7 +3019,28 @@ class Launcher : Form {
     } else {
       inicioJogo = DateTime.MinValue;
     }
-    SaveAutomatico();
+    // v1.3.0: sessao de teste com copia decide aqui; senao, save
+    // automatico normal. Canario: sessao longa sem gravar log nem
+    // save no lugar conhecido = caminho pode ter mudado.
+    if (nomeSessao != null && inicioSessao != DateTime.MinValue &&
+        (DateTime.Now - inicioSessao).TotalMinutes >= 2) {
+      DateTime logSessao = DateTime.MinValue;
+      foreach (string log in LogsDoPort(nomeSessao))
+        if (log != null && File.Exists(log) &&
+            File.GetLastWriteTime(log) > logSessao)
+          logSessao = File.GetLastWriteTime(log);
+      string pastaSaveSessao;
+      DateTime saveSessao = PastasSave().TryGetValue(nomeSessao, out pastaSaveSessao)
+        ? SaveMaisNovoEm(pastaSaveSessao) : DateTime.MinValue;
+      if (logSessao < inicioSessao.AddMinutes(-2) &&
+          saveSessao < inicioSessao.AddMinutes(-2)) {
+        Log("Canario: sessao do " + nomeSessao +
+          " nao gravou log nem save no lugar conhecido.");
+        VerificarCanario(nomeSessao, true);
+      }
+    }
+    if (Config.ExtraDe("testeSave", "") != "") ResolverTesteSave(true);
+    else SaveAutomatico();
     FotografarSaves();
   }
 
@@ -3044,6 +3241,661 @@ class Launcher : Form {
     }
   }
 
+  // ---------- v1.3.0: as 10 melhorias (01/01/2027) ----------
+  // 6) Avisar quando cada coisa terminar: balao do Windows + log.
+  // Respeita o liga/desliga de avisos que ja existia.
+  void Avisar(string titulo, string texto) {
+    Log("Aviso: " + titulo + " - " + texto);
+    if (Config.ExtraDe("avisos", "ligado") != "ligado") return;
+    try {
+      if (InvokeRequired) {
+        if (IsHandleCreated) BeginInvoke(new Action(() => Avisar(titulo, texto)));
+        return;
+      }
+      if (iconeAviso == null) {
+        iconeAviso = new NotifyIcon();
+        iconeAviso.Icon = Icon != null ? Icon : SystemIcons.Application;
+        iconeAviso.Text = "GTA 6 - Ports";
+        iconeAviso.Visible = true;
+      }
+      iconeAviso.BalloonTipTitle = titulo;
+      iconeAviso.BalloonTipText = texto.Length > 240
+        ? texto.Substring(0, 240) : texto;
+      iconeAviso.ShowBalloonTip(6000);
+    } catch { }
+  }
+  bool ConfirmarNaTela(string mensagem, string titulo) {
+    if (InvokeRequired && IsHandleCreated) {
+      bool resposta = false;
+      Invoke(new Action(() => {
+        resposta = MessageBox.Show(mensagem, titulo,
+          MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes;
+      }));
+      return resposta;
+    }
+    return MessageBox.Show(mensagem, titulo,
+      MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes;
+  }
+
+  // 5) Engasgos no card, com cache pelo carimbo do log mais novo
+  string TextoEngasgos(string nome) {
+    try {
+      string logNovo = null; DateTime tNovo = DateTime.MinValue;
+      foreach (string log in LogsDoPort(nome))
+        if (log != null && File.Exists(log) &&
+            File.GetLastWriteTime(log) > tNovo) {
+          tNovo = File.GetLastWriteTime(log); logNovo = log;
+        }
+      if (logNovo == null) return "";
+      string salvo = Config.ExtraDe("engasgo:" + nome, "");
+      string[] partes = salvo.Split('|');
+      double pct;
+      if (partes.Length == 2 && partes[1] == tNovo.Ticks.ToString() &&
+          double.TryParse(partes[0],
+            System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture, out pct))
+        return FormatarEngasgos(pct);
+      int amostras;
+      double? engasgos = Util.EngasgosUltimaSessao(logNovo, out amostras);
+      if (!engasgos.HasValue) return "";
+      Config.Extra["engasgo:" + nome] = engasgos.Value.ToString("0.0",
+        System.Globalization.CultureInfo.InvariantCulture) + "|" +
+        tNovo.Ticks.ToString();
+      try { Config.Salvar(); } catch { }
+      return FormatarEngasgos(engasgos.Value);
+    } catch { return ""; }
+  }
+  static string FormatarEngasgos(double pct) {
+    return (pct >= 25 ? "⚠ engasgos " : "engasgos ") +
+      pct.ToString("0", System.Globalization.CultureInfo.InvariantCulture) +
+      "% das amostras";
+  }
+
+  // 9) Fixar versao por port: cadeado no card. "Atualizar todos"
+  // pula o fixado; atualizar na mao continua possivel.
+  bool Fixado(string nome) {
+    return Config.ExtraDe("fixado:" + nome, "") != "";
+  }
+  void AlternarFixado(string nome) {
+    if (Fixado(nome)) {
+      Config.Extra.Remove("fixado:" + nome);
+      Log(nome + ": versao DESfixada; volta a atualizar no lote.");
+      Avisar(nome + " desfixado", "Ele volta a entrar no Atualizar todos.");
+    } else {
+      string versao = VersaoDe(nome);
+      Config.Extra["fixado:" + nome] = versao;
+      Log(nome + ": versao fixada em " + versao +
+        " (Atualizar todos pula; na mao ainda da).");
+      Avisar(nome + " fixado em " + versao,
+        "O Atualizar todos pula ele. Clique no cadeado para soltar.");
+    }
+    try { Config.Salvar(); } catch { }
+    AtualizarCardsInfo();
+    new Thread(VerificarAtualizacoes).Start();
+  }
+
+  // 2) Catalogo remoto de fontes: catalogo-fontes.json no repo do
+  // launcher. Se um port mudar de casa, corrige la e todo mundo
+  // recebe sem release nova. Copia local em catalogo-cache.json;
+  // sem rede/cache, valem os enderecos embutidos (fallback).
+  string catalogoOrigem = "embutido";
+  Dictionary<string, string[]> catalogoFontes =
+    new Dictionary<string, string[]>(); // nome -> {tipo,host,repo,padrao}
+  string ArquivoCatalogoCache {
+    get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory,
+      "catalogo-cache.json"); }
+  }
+  void CarregarCatalogo() {
+    string json = null;
+    try {
+      json = Util.BaixarTexto(
+        "https://raw.githubusercontent.com/" + VersaoLauncher.Repo +
+        "/main/catalogo-fontes.json");
+      if (json != null && json.Contains("\"ports\"")) {
+        File.WriteAllText(ArquivoCatalogoCache, json, new UTF8Encoding(false));
+        catalogoOrigem = "remoto (GitHub)";
+      } else json = null;
+    } catch { json = null; }
+    if (json == null) {
+      try {
+        if (File.Exists(ArquivoCatalogoCache)) {
+          json = File.ReadAllText(ArquivoCatalogoCache);
+          catalogoOrigem = "cache local";
+        }
+      } catch { }
+    }
+    if (json == null) { catalogoOrigem = "embutido"; return; }
+    var novos = new Dictionary<string, string[]>();
+    foreach (string nome in Nomes) {
+      var m = Regex.Match(json, "\"" + Regex.Escape(nome) +
+        "\"\\s*:\\s*\\{([^}]*)\\}");
+      if (!m.Success) continue;
+      string bloco = m.Groups[1].Value;
+      Func<string, string> campo = chave => {
+        var mm = Regex.Match(bloco, "\"" + chave +
+          "\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"");
+        return mm.Success ? DesescaparJson(mm.Groups[1].Value) : "";
+      };
+      string tipo = campo("tipo"), host = campo("host"),
+        repo = campo("repo"), padrao = campo("padrao");
+      if (tipo != "" && repo != "")
+        novos[nome] = new[] { tipo, host, repo, padrao };
+    }
+    if (novos.Count > 0) {
+      catalogoFontes = novos;
+      Log("Catalogo de fontes: " + catalogoOrigem + " (" + novos.Count +
+        " ports). Casa nova de port entra sem release do launcher.");
+    }
+  }
+  Func<string[]> FonteDoCatalogo(string nome, string tipoPadrao,
+      string hostPadrao, string repoPadrao, string padraoPadrao) {
+    string[] c;
+    if (catalogoFontes.TryGetValue(nome, out c))
+      return CriarFonte(c[0], c[1], c[2], c[3]);
+    return CriarFonte(tipoPadrao, hostPadrao, repoPadrao, padraoPadrao);
+  }
+  Func<string[]> CriarFonte(string tipo, string host, string repo,
+      string padrao) {
+    if (tipo == "bogdy") return () => ReleaseBogdy(host, repo);
+    if (tipo == "lmb") return () => ReleaseLmb(host, repo);
+    if (tipo == "vodkaCont") return () => ReleaseVodkaCont(host, repo, padrao);
+    if (tipo == "mandy") return () => ReleaseMandy(host, repo, padrao);
+    if (tipo == "vodkaOg") return ReleaseVodkaOg;
+    if (tipo == "vodkaRdna") return ReleaseVodkaRdna;
+    if (tipo == "github") return () => ReleaseGithub(repo, padrao);
+    return () => ReleaseForgejo(host, repo, padrao);
+  }
+
+  // 4) Health-check: executavel, essenciais, versao legivel e escrita
+  // na pasta do save. Roda depois de atualizar/baixar e pelo botao.
+  string VerificarSaudePort(string nome) {
+    var problemas = new List<string>();
+    string faltando;
+    if (!PastaOk(nome, out faltando)) {
+      problemas.Add("não instalado (falta " + faltando + ")");
+      return string.Join("; ", problemas.ToArray());
+    }
+    string exe = ExePort(nome);
+    try {
+      if (!File.Exists(exe)) problemas.Add("executável não encontrado: " +
+        Path.GetFileName(exe));
+      else if (new FileInfo(exe).Length == 0)
+        problemas.Add("executável vazio: " + Path.GetFileName(exe));
+    } catch (Exception ex) { problemas.Add("executável: " + ex.Message); }
+    if (VersaoDe(nome) == "?")
+      problemas.Add("versão instalada não legível nos arquivos do port");
+    try {
+      string pastaSave;
+      if (PastasSave().TryGetValue(nome, out pastaSave)) {
+        Directory.CreateDirectory(pastaSave);
+        string teste = Path.Combine(pastaSave, ".teste-escrita-launcher");
+        File.WriteAllText(teste, "ok");
+        File.Delete(teste);
+      }
+    } catch (Exception ex) {
+      problemas.Add("sem escrita na pasta do save (" + ex.Message + ")");
+    }
+    return string.Join("; ", problemas.ToArray());
+  }
+  string RegistrarSaude(string nome) {
+    string problemas = VerificarSaudePort(nome);
+    Config.Extra["saude:" + nome] = problemas == ""
+      ? "ok|" + DateTime.Now.ToString("yyyy-MM-dd HH:mm")
+      : "problema|" + problemas;
+    try { Config.Salvar(); } catch { }
+    Log("Health-check " + nome + ": " +
+      (problemas == "" ? "OK" : "PROBLEMA - " + problemas));
+    return problemas;
+  }
+  void HealthCheckTodos() {
+    var linhas = new List<string>();
+    int ok = 0;
+    foreach (string nome in Ativos()) {
+      string problemas = RegistrarSaude(nome);
+      if (problemas == "") { ok++; linhas.Add("✓ " + nome + " " + VersaoDe(nome)); }
+      else linhas.Add("⚠ " + nome + " " + VersaoDe(nome) + ": " + problemas);
+    }
+    AtualizarCardsInfo();
+    new JanelaInfo("Health-check dos ports",
+      ok + " de " + Ativos().Count + " ports saudáveis.\r\n\r\n" +
+      string.Join("\r\n", linhas.ToArray()) +
+      "\r\n\r\nPort com problema mostra ⚠ no card e pede confirmação " +
+      "antes de jogar.", null).Show(this);
+  }
+
+  // 1) Canario + reencontrar caminho de log/save. Se a sessao nao
+  // gravou log nem save onde o launcher espera (caso Bogdy deluxe),
+  // avisa e mostra candidatos recentes p/ ele confirmar o novo local.
+  // O caminho confirmado fica salvo (caminhoLog:/caminhoSave:).
+  List<string[]> CandidatosCanario(string nome) {
+    var candidatos = new List<string[]>();
+    var raizes = new List<string>();
+    Action<string> raiz = r => {
+      if (r != null && Directory.Exists(r) && !raizes.Contains(r)) raizes.Add(r);
+    };
+    raiz(Config.Pastas[nome]);
+    // so pastas provaveis do port no AppData (varrer o AppData inteiro
+    // travava: milhares de pastas de outros programas)
+    var apelidos = new List<string> { nome };
+    if (nome == "Bogdy") apelidos.Add("VIctoryBogdy");
+    if (nome == "mandy") apelidos.Add("Leonida");
+    if (nome == "ReVive") apelidos.Add("ReVIve");
+    if (nome == "larp-more-better") apelidos.Add("larp");
+    if (nome == "vodka-continued") apelidos.Add("vodka");
+    if (nome == "VODKA-RDNA") apelidos.Add("app.vglalala.vodka-rdna");
+    if (nome == "VODKA (OG)") apelidos.Add("app.skuza.vodka");
+    foreach (string baseApp in new[] { Caminhos.LocalAppData, Caminhos.AppData }) {
+      try {
+        foreach (string d in Directory.GetDirectories(baseApp)) {
+          string nomePasta = Path.GetFileName(d);
+          foreach (string apelido in apelidos)
+            if (nomePasta.IndexOf(apelido, StringComparison.OrdinalIgnoreCase) >= 0)
+              raiz(d);
+        }
+      } catch { }
+    }
+    DateTime corte = DateTime.Now.AddDays(-14);
+    var achados = new List<string[]>();
+    foreach (string r in raizes) {
+      // pastas "saves" recentes (save) - profundidade limitada
+      try {
+        foreach (string d in Directory.GetDirectories(r, "saves",
+            SearchOption.AllDirectories)) {
+          DateTime t = SaveMaisNovoEm(d);
+          if (t > corte)
+            achados.Add(new[] { "save", d,
+              t.ToString("dd/MM HH:mm") + " · " +
+              Util.FormatarBytes(Util.TamanhoPasta(d, out intDummy)) });
+          if (achados.Count > 60) break;
+        }
+      } catch { }
+      // logs recentes com cara de log de port
+      try {
+        foreach (string f in Directory.GetFiles(r, "*.log",
+            SearchOption.AllDirectories)) {
+          var info = new FileInfo(f);
+          if (info.LastWriteTime <= corte || info.Length == 0) continue;
+          string fn = Path.GetFileName(f).ToLower();
+          if (!(fn.Contains("play") || fn.Contains("engine") ||
+                fn.Contains("launcher") || fn.Contains("session") ||
+                fn.Contains("runtime") || fn.Contains("native"))) continue;
+          achados.Add(new[] { "log", f,
+            info.LastWriteTime.ToString("dd/MM HH:mm") + " · " +
+            Util.FormatarBytes(info.Length) });
+          if (achados.Count > 120) break;
+        }
+      } catch { }
+    }
+    // mais recentes primeiro, sem duplicar caminho
+    achados.Sort((a, b) => string.Compare(b[2], a[2], StringComparison.Ordinal));
+    var vistos = new List<string>();
+    foreach (string[] a in achados) {
+      if (vistos.Contains(a[1].ToLower())) continue;
+      vistos.Add(a[1].ToLower());
+      candidatos.Add(a);
+      if (candidatos.Count >= 25) break;
+    }
+    return candidatos;
+  }
+  int intDummy;
+  void VerificarCanario(string nome, bool forcado) {
+    try {
+      string faltando;
+      if (!PastaOk(nome, out faltando)) return;
+      DateTime logNovo = DateTime.MinValue;
+      foreach (string log in LogsDoPort(nome))
+        if (log != null && File.Exists(log) &&
+            File.GetLastWriteTime(log) > logNovo)
+          logNovo = File.GetLastWriteTime(log);
+      string pastaSave;
+      DateTime saveNovo = PastasSave().TryGetValue(nome, out pastaSave)
+        ? SaveMaisNovoEm(pastaSave) : DateTime.MinValue;
+      bool temHistorico = Historico(nome).Count > 0;
+      bool logVelho = logNovo == DateTime.MinValue ||
+        (DateTime.Now - logNovo).TotalDays > 3;
+      bool saveVelho = saveNovo == DateTime.MinValue ||
+        (DateTime.Now - saveNovo).TotalDays > 3;
+      string carimbo = nome + "|" + logNovo.Ticks + "|" + saveNovo.Ticks;
+      if (!forcado) {
+        // so alerta quem ja foi medido/jogado e parou de gravar nos
+        // dois lugares; port novo sem 1a abertura nao e canario.
+        if (!temHistorico || !(logVelho && saveVelho)) return;
+        if (Config.ExtraDe("canario:" + nome, "") == carimbo) return;
+        Config.Extra["canario:" + nome] = carimbo;
+        try { Config.Salvar(); } catch { }
+      }
+      var candidatos = CandidatosCanario(nome);
+      string texto = "O " + nome + " parou de gravar onde o launcher espera:\r\n" +
+        "• log mais novo conhecido: " +
+        (logNovo == DateTime.MinValue ? "nenhum" : logNovo.ToString("dd/MM HH:mm")) +
+        "\r\n• save mais novo conhecido: " +
+        (saveNovo == DateTime.MinValue ? "nenhum" : saveNovo.ToString("dd/MM HH:mm")) +
+        "\r\n\r\nPode ser caminho novo (como o Bogdy deluxe). " +
+        "Escolha um candidato recente e confirme se ele é o LOG ou o SAVE " +
+        "novo do " + nome + ". Nada é apagado.";
+      var janela = new JanelaCandidatos("Canário: " + nome, texto, candidatos);
+      if (janela.ShowDialog(this) == DialogResult.OK &&
+          janela.Escolhido != null) {
+        string tipo = janela.Escolhido[0], caminho = janela.Escolhido[1];
+        Config.Extra[(tipo == "save" ? "caminhoSave:" : "caminhoLog:") + nome] =
+          caminho;
+        try { Config.Salvar(); } catch { }
+        Log("Canario " + nome + ": caminho de " + tipo +
+          " confirmado por voce: " + caminho);
+        Avisar("Caminho do " + nome + " atualizado",
+          "Agora leio o " + tipo + " em " + caminho);
+        RegistrarHistorico(); MostrarFps(); AtualizarCardsInfo();
+        FotografarSaves();
+      } else {
+        Log("Canario " + nome + ": nenhum caminho novo confirmado.");
+      }
+    } catch (Exception ex) { Log("Canario " + nome + ": ERRO - " + ex.Message); }
+  }
+  void CanarioTodos() {
+    foreach (string nome in Ativos()) VerificarCanario(nome, false);
+    MessageBox.Show("Canário conferido nos " + Ativos().Count + " ports.\r\n" +
+      "Se algum parou de gravar log/save onde o launcher espera, a janela " +
+      "de candidatos aparece (uma por port). Sem janela = tudo gravando " +
+      "no lugar conhecido, ou port ainda sem primeira abertura.",
+      "Canário de log/save");
+  }
+
+  // 3) Proteger o save-mestre: fonte vazia/muito menor nao substitui
+  // sem confirmacao; snapshot do mestre antes de trocar, ultimos 10.
+  static bool SaveSuspeito(long bytesFonte, int arquivosFonte,
+      long bytesMestre, int arquivosMestre) {
+    if (arquivosFonte == 0 || bytesFonte == 0) return true;
+    if (arquivosMestre > 0 && arquivosFonte < arquivosMestre / 2) return true;
+    if (bytesMestre > 0 && bytesFonte < bytesMestre / 2) return true;
+    return false;
+  }
+  void SnapshotSaveMestre(string pastaMestre) {
+    try {
+      int arquivos;
+      if (Util.TamanhoPasta(pastaMestre, out arquivos) == 0) return;
+      string pai = Path.GetDirectoryName(pastaMestre);
+      string snaps = Path.Combine(pai, "save-mestre-snapshots");
+      Directory.CreateDirectory(snaps);
+      string destino = Path.Combine(snaps,
+        "snapshot-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+      Util.CopiarPasta(pastaMestre, destino);
+      var lista = new List<string>(Directory.GetDirectories(snaps, "snapshot-*"));
+      lista.Sort();
+      while (lista.Count > 10) {
+        try { Directory.Delete(lista[0], true); } catch { }
+        lista.RemoveAt(0);
+      }
+      Log("Save-mestre: snapshot guardado (" + lista.Count +
+        " de 10 mantidos).");
+    } catch (Exception ex) {
+      Log("Save-mestre: ERRO no snapshot - " + ex.Message);
+    }
+  }
+
+  // 7) Exportar/importar configuracao em 1 clique: ordem, fixados,
+  // avisos e os graficos de cada port (presets aplicados viram os
+  // valores atuais). Pastas NAO vao (cada PC tem as suas).
+  string ExportarConfigTexto() {
+    var sb = new StringBuilder();
+    sb.AppendLine("GTA6-PORTS-CONFIG v1");
+    sb.AppendLine("launcher=" + VersaoLauncher.Atual);
+    sb.AppendLine("ordem=" + Config.ExtraDe("ordem", ""));
+    sb.AppendLine("avisos=" + Config.ExtraDe("avisos", "ligado"));
+    foreach (string nome in Ativos()) {
+      if (Fixado(nome))
+        sb.AppendLine("fixado:" + nome + "=" + Config.ExtraDe("fixado:" + nome, ""));
+      foreach (Campo c in DefinirCampos(nome)) {
+        string v = c.Ler();
+        if (v != "") sb.AppendLine("grafico:" + nome + "|" + c.Rotulo + "=" + v);
+      }
+    }
+    return sb.ToString();
+  }
+  void ExportarConfig() {
+    using (var dialogo = new SaveFileDialog()) {
+      dialogo.Title = "Exportar configuração do launcher";
+      dialogo.Filter = "Configuração GTA6-Ports (*.gta6config)|*.gta6config|Texto (*.txt)|*.txt";
+      dialogo.FileName = "gta6-ports-config.gta6config";
+      if (dialogo.ShowDialog() != DialogResult.OK) return;
+      File.WriteAllText(dialogo.FileName, ExportarConfigTexto(),
+        new UTF8Encoding(false));
+      Log("Config exportada para " + dialogo.FileName);
+      Avisar("Configuração exportada",
+        "Ordem, fixados, avisos e gráficos em " +
+        Path.GetFileName(dialogo.FileName));
+      MessageBox.Show("Configuração exportada:\r\n" + dialogo.FileName +
+        "\r\n\r\nManda esse arquivo para o seu primo importar na aba " +
+        "Pastas dele. As pastas de cada PC não vão no arquivo.",
+        "Exportar configuração");
+    }
+  }
+  string ImportarConfigTexto(string txt) {
+    if (txt == null || !txt.Contains("GTA6-PORTS-CONFIG"))
+      throw new Exception("arquivo não é uma configuração do GTA6-Ports");
+    int graficos = 0, fixados = 0;
+    foreach (string linhaBruta in txt.Split('\n')) {
+      string linha = linhaBruta.Trim();
+      int igual = linha.IndexOf('=');
+      if (igual <= 0) continue;
+      string chave = linha.Substring(0, igual).Trim();
+      string valor = linha.Substring(igual + 1).Trim();
+      if (chave == "ordem" && valor != "") {
+        Config.Extra["ordem"] = valor;
+        var novaOrdem = new List<int>();
+        foreach (string nomeOrdem in valor.Split(',')) {
+          int idx = Array.IndexOf(Nomes, nomeOrdem.Trim());
+          if (idx >= 0 && !novaOrdem.Contains(idx)) novaOrdem.Add(idx);
+        }
+        for (int i = 0; i < Nomes.Length; i++)
+          if (!novaOrdem.Contains(i)) novaOrdem.Add(i);
+        if (novaOrdem.Count == Nomes.Length) ordemCards = novaOrdem;
+      } else if (chave == "avisos") {
+        Config.Extra["avisos"] = valor == "desligado" ? "desligado" : "ligado";
+      } else if (chave.StartsWith("fixado:")) {
+        Config.Extra[chave] = valor; fixados++;
+      } else if (chave.StartsWith("grafico:")) {
+        string resto = chave.Substring(8);
+        int barra = resto.IndexOf('|');
+        if (barra <= 0) continue;
+        string port = resto.Substring(0, barra);
+        string rotulo = resto.Substring(barra + 1);
+        if (Util.JogoAberto()) continue;
+        foreach (Campo c in DefinirCampos(port)) {
+          if (c.Rotulo != rotulo) continue;
+          if (Array.IndexOf(c.Opcoes, valor) < 0) continue;
+          // grava direto no arquivo do port, sem depender da tela
+          if (!File.Exists(c.Arquivo)) {
+            Directory.CreateDirectory(Path.GetDirectoryName(c.Arquivo));
+            File.WriteAllText(c.Arquivo, c.Json ? "{}" : "",
+              new UTF8Encoding(false));
+          }
+          if (c.Json) Util.EscreverJson(c.Arquivo, c.Chave, valor, c.JsonBool);
+          else if (c.Toml) Util.EscreverIni(c.Arquivo, c.Chave, "\"" + valor + "\"");
+          else Util.EscreverIni(c.Arquivo, c.Chave, valor);
+          graficos++;
+        }
+      }
+    }
+    try { Config.Salvar(); } catch { }
+    return graficos + " ajuste(s) de gráfico, " + fixados +
+      " port(s) fixado(s), ordem e avisos aplicados";
+  }
+  void ImportarConfig() {
+    if (Util.JogoAberto()) {
+      MessageBox.Show("O jogo está aberto. Feche antes de importar.",
+        "Importar configuração");
+      return;
+    }
+    using (var dialogo = new OpenFileDialog()) {
+      dialogo.Title = "Importar configuração do launcher";
+      dialogo.Filter = "Configuração GTA6-Ports (*.gta6config)|*.gta6config|Texto (*.txt)|*.txt|Todos (*.*)|*.*";
+      if (dialogo.ShowDialog() != DialogResult.OK) return;
+      try {
+        string resumo = ImportarConfigTexto(File.ReadAllText(dialogo.FileName));
+        RecarregarPaginas();
+        AtualizarBotaoAvisos();
+        AplicarEscala();
+        Log("Config importada de " + dialogo.FileName + ": " + resumo);
+        Avisar("Configuração importada", resumo);
+        MessageBox.Show("Configuração importada.\r\n" + resumo + ".",
+          "Importar configuração");
+      } catch (Exception ex) {
+        MessageBox.Show("Não consegui importar: " + ex.Message,
+          "Importar configuração");
+      }
+    }
+  }
+
+  // 10) Diagnostico copiavel: resumo limpo, sem token e sem caminho
+  // pessoal (perfil vira %USERPROFILE%), p/ o primo mandar quando der
+  // problema no PC dele.
+  string GerarDiagnostico() {
+    var sb = new StringBuilder();
+    sb.AppendLine("GTA 6 - Ports Launcher v" + VersaoLauncher.Atual +
+      " · diagnóstico " + DateTime.Now.ToString("dd/MM/yyyy HH:mm"));
+    sb.AppendLine("Windows: " + Environment.OSVersion.VersionString +
+      " · 64 bits: " + Environment.Is64BitOperatingSystem);
+    sb.AppendLine("Driver da GPU registrado: " +
+      Config.ExtraDe("driver", "(ainda não conferido)"));
+    sb.AppendLine("Catálogo de fontes: " + catalogoOrigem);
+    sb.AppendLine("Espaço livre: C: " + Util.FormatarBytes(Util.EspacoLivre(@"C:\")) +
+      " · D: " + Util.FormatarBytes(Util.EspacoLivre(@"D:\")));
+    sb.AppendLine();
+    sb.AppendLine("Ports:");
+    foreach (string nome in Ativos()) {
+      string faltando;
+      bool instalado = PastaOk(nome, out faltando);
+      string saude = Config.ExtraDe("saude:" + nome, "");
+      sb.AppendLine("- " + nome + " " + VersaoDe(nome) +
+        (instalado ? "" : " (não instalado: falta " + faltando + ")") +
+        (Fixado(nome) ? " [fixado em " + Config.ExtraDe("fixado:" + nome, "") + "]" : "") +
+        (saude.StartsWith("problema|") ? " [health-check: " + saude.Substring(9) + "]" : "") +
+        " · pasta: " + Config.Pastas[nome]);
+      string logCaminho = Config.ExtraDe("caminhoLog:" + nome, "");
+      string saveCaminho = Config.ExtraDe("caminhoSave:" + nome, "");
+      if (logCaminho != "") sb.AppendLine("  log confirmado: " + logCaminho);
+      if (saveCaminho != "") sb.AppendLine("  save confirmado: " + saveCaminho);
+    }
+    sb.AppendLine();
+    sb.AppendLine("Últimos erros do launcher:");
+    try {
+      string arqLog = Path.Combine(AppDomain.CurrentDomain.BaseDirectory,
+        "launcher.log");
+      var erros = new List<string>();
+      if (File.Exists(arqLog))
+        foreach (string linha in File.ReadAllLines(arqLog))
+          if (linha.Contains("ERRO") || linha.Contains("FALHOU") ||
+              linha.Contains("nao consegui") || linha.Contains("não consegui"))
+            erros.Add(linha);
+      if (erros.Count == 0) sb.AppendLine("(nenhum erro registrado)");
+      else for (int i = Math.Max(0, erros.Count - 8); i < erros.Count; i++)
+        sb.AppendLine(erros[i]);
+    } catch { sb.AppendLine("(não consegui ler o log)"); }
+    string texto = sb.ToString();
+    string perfil = Environment.GetFolderPath(
+      Environment.SpecialFolder.UserProfile);
+    if (perfil != "") texto = texto.Replace(perfil, "%USERPROFILE%");
+    return texto;
+  }
+  void CopiarDiagnostico() {
+    string texto = GerarDiagnostico();
+    try { Clipboard.SetText(texto); } catch { }
+    Log("Diagnostico copiado (" + texto.Length + " caracteres, sem token).");
+    new JanelaInfo("Diagnóstico copiado",
+      "Copiei o diagnóstico para a área de transferência.\r\n" +
+      "É só colar na conversa (Ctrl+V). Sem token e sem caminho pessoal.\r\n\r\n" +
+      texto, null).Show(this);
+  }
+
+  // 8) Jogar com copia do save: sessao de teste isolada. Antes de
+  // abrir, guarda o save atual do port; ao fechar, ele escolhe se o
+  // progresso da sessao vira o principal ou se volta o guardado.
+  void JogarComCopiaDoSave() {
+    if (Util.JogoAberto()) {
+      MessageBox.Show("O jogo já está aberto.", "Jogar com cópia do save");
+      return;
+    }
+    if (Config.ExtraDe("testeSave", "") != "") {
+      ResolverTesteSave(true);
+      return;
+    }
+    var janela = new JanelaCandidatos("Jogar com cópia do save",
+      "Escolha o port para testar (ex.: uma versão nova) sem arriscar " +
+      "o progresso principal.\r\nO save atual dele fica guardado; ao " +
+      "fechar o jogo, você escolhe se o progresso da sessão vira o " +
+      "principal ou se volta o guardado.",
+      Ativos().ConvertAll(n => new[] { "port", n,
+        "versão " + VersaoDe(n) }));
+    if (janela.ShowDialog(this) != DialogResult.OK ||
+        janela.Escolhido == null) return;
+    IniciarTesteSave(janela.Escolhido[1]);
+  }
+  void IniciarTesteSave(string nome) {
+    string pastaSave;
+    if (!PastasSave().TryGetValue(nome, out pastaSave)) return;
+    string carimbo = DateTime.Now.ToString("yyyyMMdd-HHmmss");
+    string guardado = pastaSave + "-antes-teste-" + carimbo;
+    try {
+      if (Directory.Exists(pastaSave)) Util.CopiarPasta(pastaSave, guardado);
+      else Directory.CreateDirectory(guardado);
+    } catch (Exception ex) {
+      MessageBox.Show("Não consegui guardar o save atual: " + ex.Message,
+        "Jogar com cópia do save");
+      return;
+    }
+    Config.Extra["testeSave"] = nome + "|" + carimbo + "|" + guardado;
+    try { Config.Salvar(); } catch { }
+    Log("Teste com copia do save: " + nome + " (save guardado em " +
+      guardado + ").");
+    Avisar("Teste isolado: " + nome,
+      "Save guardado. Ao fechar, você decide se o progresso fica.");
+    Action abrir;
+    if (abrirPorNome.TryGetValue(nome, out abrir)) abrir();
+    else MessageBox.Show("Abra o " + nome + " pelo card Jogar.",
+      "Jogar com cópia do save");
+  }
+  void ResolverTesteSave(bool perguntar) {
+    string marcador = Config.ExtraDe("testeSave", "");
+    if (marcador == "") return;
+    string[] partes = marcador.Split(new[] { '|' }, 3);
+    if (partes.Length < 3) { Config.Extra.Remove("testeSave"); return; }
+    string nome = partes[0], guardado = partes[2];
+    string pastaSave;
+    if (!PastasSave().TryGetValue(nome, out pastaSave)) return;
+    bool manter = perguntar && ConfirmarNaTela(
+      "Sessão de teste do " + nome + " terminou.\r\n\r\n" +
+      "SIM: o progresso desta sessão vira o principal (sincroniza para " +
+      "os outros ports e o save-mestre).\r\n" +
+      "NÃO: descarta a sessão e volta o save guardado de antes do teste.",
+      "Jogar com cópia do save");
+    Config.Extra.Remove("testeSave");
+    try { Config.Salvar(); } catch { }
+    if (manter) {
+      Log("Teste " + nome + ": progresso da sessao virou o principal.");
+      new Thread(() => SincronizarSaveDe(nome)).Start();
+      Avisar("Progresso do teste mantido",
+        nome + ": sincronizando para todos os ports.");
+    } else {
+      try {
+        if (Directory.Exists(pastaSave)) {
+          string descartado = pastaSave + "-teste-descartado-" +
+            DateTime.Now.ToString("yyyyMMdd-HHmmss");
+          Directory.Move(pastaSave, descartado);
+          Util.LimparBackupsAntigos(pastaSave, descartado);
+        }
+        if (Directory.Exists(guardado)) Util.CopiarPasta(guardado, pastaSave);
+        Log("Teste " + nome + ": sessao descartada, save guardado restaurado.");
+        Avisar("Save restaurado",
+          nome + ": voltou o progresso de antes do teste.");
+        FotografarSaves();
+      } catch (Exception ex) {
+        Log("Teste " + nome + ": ERRO ao restaurar - " + ex.Message);
+        MessageBox.Show("Erro ao restaurar o save guardado: " + ex.Message +
+          "\r\nEle continua em: " + guardado, "Jogar com cópia do save");
+      }
+    }
+  }
+
   // ---------- pagina Jogar ----------
   Panel PaginaJogar() {
     var p = new Panel();
@@ -3145,9 +3997,21 @@ class Launcher : Form {
         card.AtualizadoTexto = salvo != null ? FormatarAtualizado(salvo)
           : "verificando data da atualização...";
       }
+      abrirPorNome[nomePort] = () => cliques[indicePort](null, EventArgs.Empty);
+      card.BotaoFixar.AoClicar = () => AlternarFixado(nomePort);
+      card.Fixado = Fixado(nomePort);
       if (instalado) {
         card.BotaoJogar.Text = "▶  JOGAR";
-        card.BotaoJogar.AoClicar = () => cliques[indicePort](null, EventArgs.Empty);
+        card.BotaoJogar.AoClicar = () => {
+          // v1.3.0 health-check: problema conhecido pede confirmacao
+          string saude = Config.ExtraDe("saude:" + nomePort, "");
+          if (saude.StartsWith("problema|") && !ConfirmarNaTela(
+              "O health-check do " + nomePort + " achou problema:\r\n" +
+              saude.Substring(9) + "\r\n\r\nAbrir mesmo assim?",
+              "Health-check - " + nomePort))
+            return;
+          cliques[indicePort](null, EventArgs.Empty);
+        };
       } else {
         card.BotaoJogar.Text = "⬇  BAIXAR";
         card.BotaoJogar.CorFundo = Tema.Roxo;
@@ -3195,7 +4059,15 @@ class Launcher : Form {
       if (nome != null) TraduzirErro(nome, false);
     };
     p.Controls.Add(traduzir);
-    Rotulo(p, "Clique num card: histórico de FPS. Arraste: reordenar.",
+    var testeCopia = new BotaoPilula();
+    testeCopia.Name = "testeCopiaSave";
+    testeCopia.Text = "🧪 Jogar com cópia do save";
+    testeCopia.CorFundo = Color.FromArgb(36, 37, 44);
+    testeCopia.Size = new Size(300, 42);
+    testeCopia.Location = new Point(836, 662);
+    testeCopia.Click += (s, e) => JogarComCopiaDoSave();
+    p.Controls.Add(testeCopia);
+    Rotulo(p, "Clique num card: histórico de FPS. Arraste: reordenar. 🔒 fixa a versão.",
       836, 674, 9.5f, false, Tema.Suave).Name = "dicaArrasto";
     return p;
   }
@@ -3739,8 +4611,12 @@ class Launcher : Form {
     return m;
   }
   string[] ReleaseBogdy() {
+    return ReleaseBogdy("https://victorybogdy.xyz/git",
+      "victory-bogdy/victory-bogdy");
+  }
+  string[] ReleaseBogdy(string host, string repo) {
     string json = Util.BaixarTexto(
-      "https://victorybogdy.xyz/git/api/v1/repos/victory-bogdy/victory-bogdy/releases?limit=15");
+      host + "/api/v1/repos/" + repo + "/releases?limit=15");
     // primeira release vX.Y.Z (pula as do launcher)
     foreach (Match m in Regex.Matches(json, "\"tag_name\"\\s*:\\s*\"(v[\\d]+(?:\\.[\\d]+)*(?:-[\\w.]+)?)\"")) {
       string tag = m.Groups[1].Value;
@@ -3766,15 +4642,19 @@ class Launcher : Form {
     return new[] { "?", "", "", "", "", "0" };
   }
   string[] ReleaseLmb() {
+    return ReleaseLmb("https://api.github.com",
+      "larp-more-better/larp-more-better");
+  }
+  string[] ReleaseLmb(string host, string repo) {
     // 01/01/2027: o espelho gtahub parou na 0.9.0 e nao viu a 0.9.1;
     // a casa oficial e o GitHub, espelho vira reserva
     string json;
     try {
       json = Util.BaixarTexto(
-        "https://api.github.com/repos/larp-more-better/larp-more-better/releases?per_page=10");
+        "https://api.github.com/repos/" + repo + "/releases?per_page=10");
     } catch {
       json = Util.BaixarTexto(
-        "https://git.gtahub.st/api/v1/repos/larp-more-better/larp-more-better/releases?limit=10");
+        "https://git.gtahub.st/api/v1/repos/" + repo + "/releases?limit=10");
     }
     foreach (string trecho in json.Split(new[] { "\"tag_name\"" }, StringSplitOptions.None)) {
       var mt = Regex.Match(trecho, "^\\s*:\\s*\"([^\"]+)\"");
@@ -3799,41 +4679,49 @@ class Launcher : Form {
 
 
   string[] ReleaseVodkaCont() {
-    // tag com prefixo (vodka-continued-1.1.6-beta.1): tira o prefixo
-    string[] rel = ReleaseForgejo("https://git.gtahub.st",
+    return ReleaseVodkaCont("https://git.gtahub.st",
       "ClemEsBot1/vodka-continued", @"^vodka-continued-win64\.zip$");
+  }
+  string[] ReleaseVodkaCont(string host, string repo, string padrao) {
+    // tag com prefixo (vodka-continued-1.1.6-beta.1): tira o prefixo
+    string[] rel = ReleaseForgejo(host, repo, padrao);
     // o TrimStart('v') do ReleaseForgejo come o v do prefixo
     rel[0] = rel[0].Replace("vodka-continued-", "")
                    .Replace("odka-continued-", "");
     return rel;
   }
   string[] ReleaseMandy() {
+    return ReleaseMandy("https://git.getmandy.ch", "Mandy/Mandy",
+      @"^mandy-win64\.zip$");
+  }
+  string[] ReleaseMandy(string host, string repo, string padrao) {
     try {
-      return ReleaseForgejo("https://git.getmandy.ch", "Mandy/Mandy",
-        @"^mandy-win64\.zip$");
+      return ReleaseForgejo(host, repo, padrao);
     } catch {
-      return ReleaseGithub("MandyFR/mandy", @"^mandy-win64\.zip$");
+      return ReleaseGithub("MandyFR/mandy", padrao);
     }
   }
   // fonte oficial de cada port (sempre a versao mais nova, incluindo
   // prerelease/teste - regra do Marcio de 21/12)
   Dictionary<string, Func<string[]>> Fontes() {
+    // v1.3.0: enderecos vem do catalogo remoto quando ele responde;
+    // os daqui sao o fallback embutido
     return new Dictionary<string, Func<string[]>> {
-      { "Bogdy", ReleaseBogdy },
-      { "vodka-continued", ReleaseVodkaCont },
-      { "Suspect", () => ReleaseGithub("DKSus17/Suspect", @"^Suspect-Launcher\.exe$") },
-      { "Darner", () => ReleaseForgejo("https://git.gtahub.st", "TrustNo1/Darner", @"^darner\.exe$") },
-      { "WingVIn", () => ReleaseForgejo("https://git.gtahub.st", "wingvindev/WingVIn", @"^WingVIn-[\w.-]*windows-x64\.zip$") },
-      { "mandy", ReleaseMandy },
-      { "larp-more-better", ReleaseLmb },
-      { "Coroq", () => ReleaseForgejo("https://git.gtahub.st", "InternalEXE/coroq", @"^Coroq-[\w.-]*windows-x64\.zip$") },
-      { "Clancy", () => ReleaseGithub("ka1qux/clancy-larp", @"^Clancy-[\w.-]+\.zip$") },
-      { "ReVive", () => ReleaseGithub("VictoryX-dev/Revive", @"^ReVIve-AMD-dev-[\w.-]+\.zip$") },
-      { "DarlingLucia", () => ReleaseGithub("Praisser/DarlingLucia", @"Setup\.exe$") },
-      { "LarpCity", () => ReleaseForgejo("https://git.larpcity.xyz", "larpcity/larp", @"windows-amd-FULL\.zip$") },
-      { "Yotikz", () => ReleaseGithub("Kosko4578/yotikz", @"^yotikz-[\w.-]*windows-x64\.zip$") },
-      { "VODKA-RDNA", ReleaseVodkaRdna },
-      { "Kelvaroq", () => ReleaseGithub("fablinoo/kelvaroq", @"^Kelvaroq-[\w.-]*windows[\w.-]*\.zip$") }
+      { "Bogdy", FonteDoCatalogo("Bogdy", "bogdy", "https://victorybogdy.xyz/git", "victory-bogdy/victory-bogdy", "") },
+      { "vodka-continued", FonteDoCatalogo("vodka-continued", "vodkaCont", "https://git.gtahub.st", "ClemEsBot1/vodka-continued", @"^vodka-continued-win64\.zip$") },
+      { "Suspect", FonteDoCatalogo("Suspect", "github", "https://api.github.com", "DKSus17/Suspect", @"^Suspect-Launcher\.exe$") },
+      { "Darner", FonteDoCatalogo("Darner", "forgejo", "https://git.gtahub.st", "TrustNo1/Darner", @"^darner\.exe$") },
+      { "WingVIn", FonteDoCatalogo("WingVIn", "forgejo", "https://git.gtahub.st", "wingvindev/WingVIn", @"^WingVIn-[\w.-]*windows-x64\.zip$") },
+      { "mandy", FonteDoCatalogo("mandy", "mandy", "https://git.getmandy.ch", "Mandy/Mandy", @"^mandy-win64\.zip$") },
+      { "larp-more-better", FonteDoCatalogo("larp-more-better", "lmb", "https://api.github.com", "larp-more-better/larp-more-better", "") },
+      { "Coroq", FonteDoCatalogo("Coroq", "forgejo", "https://git.gtahub.st", "InternalEXE/coroq", @"^Coroq-[\w.-]*windows-x64\.zip$") },
+      { "Clancy", FonteDoCatalogo("Clancy", "github", "https://api.github.com", "ka1qux/clancy-larp", @"^Clancy-[\w.-]+\.zip$") },
+      { "ReVive", FonteDoCatalogo("ReVive", "github", "https://api.github.com", "VictoryX-dev/Revive", @"^ReVIve-AMD-dev-[\w.-]+\.zip$") },
+      { "DarlingLucia", FonteDoCatalogo("DarlingLucia", "github", "https://api.github.com", "Praisser/DarlingLucia", @"Setup\.exe$") },
+      { "LarpCity", FonteDoCatalogo("LarpCity", "forgejo", "https://git.larpcity.xyz", "larpcity/larp", @"windows-amd-FULL\.zip$") },
+      { "Yotikz", FonteDoCatalogo("Yotikz", "github", "https://api.github.com", "Kosko4578/yotikz", @"^yotikz-[\w.-]*windows-x64\.zip$") },
+      { "VODKA-RDNA", FonteDoCatalogo("VODKA-RDNA", "vodkaRdna", "https://git.gtahub.st", "VGLALALA/vodka-rdna", @"^vodka-rdna-win64\.zip$") },
+      { "Kelvaroq", FonteDoCatalogo("Kelvaroq", "github", "https://api.github.com", "fablinoo/kelvaroq", @"^Kelvaroq-[\w.-]*windows[\w.-]*\.zip$") }
     };
   }
   // Botao "Atualizar todos": apagado enquanto verifica e quando nao
@@ -3897,6 +4785,7 @@ class Launcher : Form {
       verificacaoIncompleta = false;
       AtualizarBotaoAtualizarTodos();
       Log("Verificando atualizacoes nas fontes oficiais...");
+      CarregarCatalogo();
       var fontes = Fontes();
       string[] nomes = Ativos().ToArray();
       string[] instaladas = new string[nomes.Length];
@@ -3916,7 +4805,8 @@ class Launcher : Form {
             string faltando;
             bool nova = CompararVersao(rel[0], instaladaLocal) > 0 &&
               rel[1] != "" && PastaOk(nome, out faltando);
-            if (nova) Interlocked.Increment(ref pendentes);
+            bool fixadoLocal = Fixado(nome);
+            if (nova && !fixadoLocal) Interlocked.Increment(ref pendentes);
             if (rel.Length > 3 && rel[3] != "") {
               // data da ultima release: alimenta a regra dos 3 dias
               Config.Extra["release:" + nome] = rel[3];
@@ -3930,7 +4820,8 @@ class Launcher : Form {
             BeginInvoke(new Action(() => {
               if (rotuloUpdate.ContainsKey(nome)) {
                 rotuloUpdate[nome].Text = "instalada: " + instaladaLocal + "   mais nova: " + relLocal[0] +
-                  (novaLocal ? "  (tem atualizacao!)" : "  (atualizado)");
+                  (novaLocal && fixadoLocal ? "  (fixado: lote pula)"
+                    : novaLocal ? "  (tem atualizacao!)" : "  (atualizado)");
                 rotuloUpdate[nome].Width = 440;
                 rotuloUpdate[nome].ForeColor = novaLocal ? Tema.Dourado : Tema.Suave;
               }
@@ -3941,7 +4832,7 @@ class Launcher : Form {
                 botaoNotas[nome].Enabled = relLocal[1] != "";
                 botaoNotas[nome].Invalidate();
               }
-              if (novaLocal) {
+              if (novaLocal && !fixadoLocal) {
                 int indiceCard = Array.IndexOf(Nomes, nome);
                 if (indiceCard >= 0) {
                   cards[indiceCard].BotaoJogar.Text = "⬇  ATUALIZAR";
@@ -4096,7 +4987,10 @@ class Launcher : Form {
   }
   void ProximoDaFilaShaders() {
     if (filaCancelada || filaShaders.Count == 0) {
-      if (!filaCancelada) Log("Shaders: fila terminada.");
+      if (!filaCancelada) {
+        Log("Shaders: fila terminada.");
+        Avisar("Compilar todos terminou", "Fila de shaders concluída.");
+      }
       AtualizarCardsInfo();
       AtualizarBotaoCompilarTodos();
       return;
@@ -4244,11 +5138,14 @@ class Launcher : Form {
       } else if (codigo == 0) {
         janela.Terminar(true, "Shaders prontos! (" + tempo + ")");
         Log(nome + ": shaders preparados com sucesso em " + tempo + ".");
+        Avisar("Shaders do " + nome + " prontos", "Compilou em " + tempo + ".");
       } else {
         janela.Terminar(false, "Falhou (codigo " + codigo + ", " + tempo +
           "). Veja as ultimas linhas acima e o log.");
         Log(nome + ": preparacao de shaders FALHOU (codigo " + codigo + ") apos " +
           tempo + ". Log: " + logArquivo);
+        Avisar("Shaders do " + nome + " falharam",
+          "Codigo " + codigo + " apos " + tempo + ". Veja a janela de progresso.");
       }
       BeginInvoke(new Action(() => {
         AtualizarCardsInfo(); AtualizarBotaoCompilarTodos();
@@ -4551,6 +5448,10 @@ class Launcher : Form {
       Log(nome + ": o que mudou - " + primeiraLinha);
     }
     Log(nome + ": atualizado para " + versao + "! Save, mods e configs preservados, sem backup de port.");
+    string problemasSaude = RegistrarSaude(nome);
+    Avisar(nome + " atualizado para " + versao,
+      problemasSaude == "" ? "Health-check OK. Save, mods e configs preservados."
+        : "Health-check achou problema: " + problemasSaude);
     BeginInvoke(new Action(AtualizarCardsInfo));
     BeginInvoke(new Action(() => {
       if (rotuloUpdate.ContainsKey(nome)) {
@@ -4582,6 +5483,17 @@ class Launcher : Form {
     b.Location = new Point(32, 148);
     b.Click += (s, e) => new Thread(SincronizarSave).Start();
     caixa.Controls.Add(b);
+    var bt = new BotaoPilula();
+    bt.Text = "🧪 Jogar com cópia do save";
+    bt.CorFundo = Tema.Roxo;
+    bt.Size = new Size(340, 52);
+    bt.Location = new Point(368, 148);
+    bt.Click += (s, e) => JogarComCopiaDoSave();
+    caixa.Controls.Add(bt);
+    Rotulo(caixa, "Proteção do save-mestre: save vazio ou muito menor não substitui sem você confirmar; " +
+      "antes de trocar, um snapshot do mestre fica guardado (últimos 10). " +
+      "No teste com cópia, o progresso só vira principal se você aprovar ao fechar.",
+      32, 216, 10, false, Tema.Suave);
     return p;
   }
 
@@ -4601,6 +5513,37 @@ class Launcher : Form {
         Log("Save: nenhum save encontrado."); return;
       }
       Log("Save mais novo: " + fonteNome + " (" + maisNovo.ToString("dd/MM HH:mm") + ")");
+      // v1.3.0: save vazio/muito menor nao substitui o mestre sem
+      // confirmacao; copia suspeita fica guardada p/ conferencia
+      string pastaMestreProt = pastas["save-mestre"];
+      if (fonteNome != "save-mestre" && Directory.Exists(pastaMestreProt)) {
+        int arqFonte, arqMestre;
+        long bytesFonte = Util.TamanhoPasta(fontePasta, out arqFonte);
+        long bytesMestre = Util.TamanhoPasta(pastaMestreProt, out arqMestre);
+        if (SaveSuspeito(bytesFonte, arqFonte, bytesMestre, arqMestre)) {
+          string suspeita = pastaMestreProt + "-suspeito-" +
+            DateTime.Now.ToString("yyyyMMdd-HHmmss");
+          try { Util.CopiarPasta(fontePasta, suspeita); } catch { }
+          Log("Save: fonte " + fonteNome + " suspeita (" + arqFonte +
+            " arquivos, " + Util.FormatarBytes(bytesFonte) + " contra " +
+            arqMestre + " arquivos, " + Util.FormatarBytes(bytesMestre) +
+            " do mestre); copia guardada em " + suspeita + ".");
+          bool segue = ConfirmarNaTela(
+            "O save do " + fonteNome + " parece vazio ou muito menor " +
+            "que o save-mestre (" + arqFonte + " arquivos, " +
+            Util.FormatarBytes(bytesFonte) + " contra " + arqMestre +
+            " arquivos, " + Util.FormatarBytes(bytesMestre) + ").\r\n\r\n" +
+            "Sincronizar mesmo assim e substituir o save-mestre?\r\n" +
+            "A cópia suspeita ficou guardada para conferência.",
+            "Proteger o save-mestre");
+          if (!segue) {
+            Log("Save: sincronizacao cancelada pela protecao do mestre.");
+            Avisar("Save-mestre protegido",
+              "Sincronização cancelada: save do " + fonteNome + " suspeito.");
+            return;
+          }
+        }
+      }
       string carimbo = DateTime.Now.ToString("yyyyMMdd-HHmmss");
       foreach (var kv in pastas) {
         if (kv.Value == fontePasta) continue;
@@ -4611,6 +5554,7 @@ class Launcher : Form {
           continue;
         }
         if (Directory.Exists(kv.Value)) {
+          if (kv.Key == "save-mestre") SnapshotSaveMestre(kv.Value);
           Util.CopiarPasta(kv.Value, kv.Value + "-backup-" + carimbo);
           Util.LimparBackupsAntigos(kv.Value, kv.Value + "-backup-" + carimbo);
         }
@@ -4618,6 +5562,8 @@ class Launcher : Form {
         Log("Save copiado para " + kv.Key);
       }
       Log("Save sincronizado em todos os ports (backup so do save).");
+      Avisar("Save sincronizado",
+        "Progresso do " + fonteNome + " em todos os ports e no save-mestre.");
     } catch (Exception ex) { Log("Save: ERRO - " + ex.Message); }
   }
 
@@ -4636,13 +5582,21 @@ class Launcher : Form {
       var atuais = new List<string>();
       var falhas = new List<string>();
       Log("Atualizar todos: verificando nas fontes oficiais...");
+      CarregarCatalogo();
       var fontes = Fontes();
+      var fixadosPulados = new List<string>();
       foreach (string nome in Ativos()) {
         int i = Array.IndexOf(Nomes, nome);
         string instaladaAtual = VersaoDe(nome);
         string faltando;
         if (!PastaOk(nome, out faltando)) {
           Log("Atualizar todos: " + nome + " nao instalado, pulado (use o botao Baixar no card).");
+          continue;
+        }
+        if (Fixado(nome)) {
+          Log("Atualizar todos: " + nome + " fixado em " +
+            Config.ExtraDe("fixado:" + nome, "") + ", pulado (cadeado).");
+          fixadosPulados.Add(nome);
           continue;
         }
         try {
@@ -4663,9 +5617,17 @@ class Launcher : Form {
           falhas.Add(nome + ": " + MensagemAmigavel(ex));
         }
       }
-      string resumo = "Atualizados: " + (atualizados.Count == 0 ? "nenhum" : string.Join(", ", atualizados.ToArray())) +
+      int prontosLote = atualizados.Count + atuais.Count;
+      int totalLote = prontosLote + falhas.Count;
+      string resumo = prontosLote + " de " + totalLote + " prontos" +
+        "\r\nAtualizados: " + (atualizados.Count == 0 ? "nenhum" : string.Join(", ", atualizados.ToArray())) +
         "\r\nJa atuais: " + (atuais.Count == 0 ? "nenhum" : string.Join(", ", atuais.ToArray())) +
+        (fixadosPulados.Count > 0
+          ? "\r\nFixados (pulados): " + string.Join(", ", fixadosPulados.ToArray()) : "") +
         "\r\nFalhas: " + (falhas.Count == 0 ? "nenhuma" : string.Join("; ", falhas.ToArray()));
+      Avisar("Atualizar todos: " + prontosLote + " de " + totalLote + " prontos",
+        falhas.Count == 0 ? "Nenhuma falha."
+          : "Falhas: " + string.Join("; ", falhas.ToArray()));
       Log("Atualizar todos pronto. " + resumo.Replace("\r\n", " | "));
       BeginInvoke(new Action(() => {
         atualizandoTodos = false;
@@ -4882,10 +5844,25 @@ class Launcher : Form {
     }
     var verificar = new BotaoPilula();
     verificar.Text = "Verificar tudo";
-    verificar.Size = new Size(260, 50);
+    verificar.Size = new Size(240, 50);
     verificar.Location = new Point(36, 104 + ChavesPastas.Length * 72 + 16);
     verificar.Click += (s, e) => VerificarTudo();
     p.Controls.Add(verificar);
+    // v1.3.0: exportar/importar, health-check, canario, diagnostico
+    string[] textosPastas = { "Exportar configuração", "Importar configuração",
+      "Health-check dos ports", "Canário log/save", "Copiar diagnóstico" };
+    Action[] acoesPastas = { ExportarConfig, ImportarConfig,
+      HealthCheckTodos, CanarioTodos, CopiarDiagnostico };
+    for (int bi = 0; bi < textosPastas.Length; bi++) {
+      int indiceBotao = bi;
+      var bp = new BotaoPilula();
+      bp.Text = textosPastas[bi];
+      bp.CorFundo = bi < 2 ? Tema.Roxo : Color.FromArgb(36, 37, 44);
+      bp.Size = new Size(260, 50);
+      bp.Location = new Point(36, 104 + ChavesPastas.Length * 72 + 16);
+      bp.Click += (s, e) => acoesPastas[indiceBotao]();
+      p.Controls.Add(bp);
+    }
     Rotulo(p, "Trocar a pasta do jogo atualiza a referência nas configs dos ports.",
       320, 104 + ChavesPastas.Length * 72 + 32, 9.5f, false, Tema.Suave);
     return p;
@@ -5369,14 +6346,19 @@ class Launcher : Form {
     // botoes + notas no rodape da pagina
     int rodapeY = y0 + gradeH + 20;
     int rodapeX = m;
+    int alturaBotaoRodape = Limitar((int)(50 * fs), 46, 60);
     foreach (Control c in filhos) {
       if (c is BotaoPilula) {
-        c.Size = new Size(c.Width, Limitar((int)(50 * fs), 46, 60));
+        c.Size = new Size(Math.Min(c.Width, conteudoW - m * 2), alturaBotaoRodape);
+        if (rodapeX + c.Width > conteudoW - m && rodapeX > m) {
+          rodapeX = m;
+          rodapeY += alturaBotaoRodape + 14;
+        }
         c.Location = new Point(rodapeX, rodapeY);
         rodapeX += c.Width + 16;
       }
     }
-    int notaY = rodapeY + Limitar((int)(50 * fs), 46, 60) + 14;
+    int notaY = rodapeY + alturaBotaoRodape + 14;
     foreach (Control c in filhos) {
       var l = c as Label;
       if (l != null && filhos.IndexOf(c) >= 2) {
@@ -5400,10 +6382,12 @@ class Launcher : Form {
     var caixa = filhos[2];
     int caixaH = Limitar((int)(paginaH * 0.42), 240, 460);
     caixa.Bounds = new Rectangle(m, (int)(108 * fs), conteudoW - m * 2, caixaH);
+    int bxSave = 34;
     foreach (Control c in caixa.Controls) {
       if (c is BotaoPilula) {
-        c.Size = new Size(Limitar((int)(320 * fs), 290, 400), Limitar((int)(52 * fs), 48, 62));
-        c.Location = new Point(34, caixaH - c.Height - 34);
+        c.Size = new Size(Limitar((int)(c.Width * fs), 260, 420), Limitar((int)(52 * fs), 48, 62));
+        c.Location = new Point(bxSave, caixaH - c.Height - 64);
+        bxSave += c.Width + 18;
       }
     }
     p.AutoScrollMinSize = new Size(0, caixa.Bottom + 30);
@@ -5618,7 +6602,12 @@ class Launcher : Form {
     AtualizarCardsInfo();
     FotografarSaves();
     Shown += (s2, e2) => {
+      if (!Util.JogoAberto() && Config.ExtraDe("testeSave", "") != "")
+        ResolverTesteSave(true);
       VerificarSavePendente();
+      if (!Util.JogoAberto())
+        foreach (string nomeCanario in Ativos())
+          VerificarCanario(nomeCanario, false);
       new Thread(VerificarAtualizacoes).Start();
       new Thread(BuscarPortWatch).Start();
       new Thread(ConferirDriver).Start();
@@ -5730,6 +6719,70 @@ class Launcher : Form {
         }
         return;
       }
+    }
+    // teste sem janela da v1.3.0 (--v130-texto): prova catalogo,
+    // engasgos, health-check, canario, protecao, export e diagnostico
+    // gravando v130-teste.txt ao lado do exe, sem abrir janela.
+    foreach (string a in Environment.GetCommandLineArgs()) {
+      if (a != "--v130-texto") continue;
+      var sbTeste = new StringBuilder();
+      try {
+        Config.Carregar();
+        var launcherTeste = new Launcher();
+        launcherTeste.CarregarCatalogo();
+        sbTeste.AppendLine("catalogo: " + launcherTeste.catalogoOrigem +
+          " (" + launcherTeste.catalogoFontes.Count + " ports)");
+        File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,
+          "v130-teste.txt"), sbTeste.ToString(), new UTF8Encoding(false));
+        foreach (string nome in launcherTeste.Ativos()) {
+          string eng = launcherTeste.TextoEngasgos(nome);
+          string saude = launcherTeste.VerificarSaudePort(nome);
+          sbTeste.AppendLine(nome + " " + launcherTeste.VersaoDe(nome) +
+            " | engasgos: " + (eng == "" ? "sem medicao" : eng) +
+            " | health: " + (saude == "" ? "OK" : saude));
+          File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,
+            "v130-teste.txt"), sbTeste.ToString(), new UTF8Encoding(false));
+        }
+        var candidatos = launcherTeste.CandidatosCanario("Bogdy");
+        sbTeste.AppendLine("canario Bogdy: " + candidatos.Count +
+          " candidatos" + (candidatos.Count > 0
+            ? "; primeiro: [" + candidatos[0][0] + "] " + candidatos[0][1] +
+              " (" + candidatos[0][2] + ")" : ""));
+        sbTeste.AppendLine("save suspeito vazio: " +
+          SaveSuspeito(0, 0, 1000000, 12) + " (esperado True)");
+        sbTeste.AppendLine("save suspeito metade: " +
+          SaveSuspeito(100000, 3, 1000000, 12) + " (esperado True)");
+        sbTeste.AppendLine("save suspeito normal: " +
+          SaveSuspeito(1100000, 12, 1000000, 12) + " (esperado False)");
+        Config.Extra["fixado:Bogdy"] = "teste";
+        sbTeste.AppendLine("fixado logica: " + launcherTeste.Fixado("Bogdy") +
+          " (esperado True)");
+        Config.Extra.Remove("fixado:Bogdy");
+        string exportado = launcherTeste.ExportarConfigTexto();
+        sbTeste.AppendLine("export: " + exportado.Split('\n').Length +
+          " linhas, cabecalho ok: " +
+          exportado.StartsWith("GTA6-PORTS-CONFIG"));
+        try {
+          launcherTeste.ImportarConfigTexto("lixo");
+          sbTeste.AppendLine("import invalido: NAO rejeitou (ruim)");
+        } catch { sbTeste.AppendLine("import invalido: rejeitado (esperado)"); }
+        string diag = launcherTeste.GerarDiagnostico();
+        string perfil = Environment.GetFolderPath(
+          Environment.SpecialFolder.UserProfile);
+        sbTeste.AppendLine("diagnostico: " + diag.Length +
+          " caracteres, sem caminho pessoal: " +
+          (perfil == "" || !diag.Contains(perfil)) +
+          ", sem token: " + !diag.ToLower().Contains("token"));
+        sbTeste.AppendLine("PRONTO v130");
+      } catch (Exception ex) {
+        sbTeste.AppendLine("ERRO: " + ex);
+      }
+      try {
+        File.WriteAllText(Path.Combine(
+          AppDomain.CurrentDomain.BaseDirectory, "v130-teste.txt"),
+          sbTeste.ToString(), new UTF8Encoding(false));
+      } catch { }
+      return;
     }
     // limpa o exe antigo renomeado (auto-update ou instalacao com o
     // launcher aberto); o nome segue o do proprio exe
