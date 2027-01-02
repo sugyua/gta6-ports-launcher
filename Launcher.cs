@@ -1,4 +1,6 @@
-﻿// GTA 6 - Ports: launcher proprio do Marcio (versao 1.3.3)
+﻿// GTA 6 - Ports: launcher proprio do Marcio (versao 1.3.4)
+// v1.3.4 (02/01/2027): correcao da v1.3.3 - verificar mods/catalogo
+// so depois da janela existir (thread nao toca rotulo sem handle).
 // v1.3.3 (02/01/2027, pedidos dele 15:50/15:51): atualizador de mods
 // na aba Mods (Real Car Logos, Local-Interactive, Exit Game e
 // Protagonist Swap da fonte oficial do autor, hash quando publicado,
@@ -46,15 +48,15 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("GTA 6 - Ports")]
 [assembly: AssemblyProduct("GTA 6 - Ports Launcher")]
 [assembly: AssemblyDescription("Launcher dos ports comunitarios do GTA 6 no Windows")]
-[assembly: AssemblyVersion("1.3.3.0")]
-[assembly: AssemblyFileVersion("1.3.3.0")]
+[assembly: AssemblyVersion("1.3.4.0")]
+[assembly: AssemblyFileVersion("1.3.4.0")]
 
 // Versao do proprio launcher (27/12/2026, pedido do Marcio p/ o primo
 // sempre ter a mesma versao que ele): subir aqui a cada release nova
 // no GitHub, com a tag v<versao> e os assets GTA6-Ports.exe +
 // GTA6-Ports.exe.sha256. Sem isso o auto-update nao enxerga a nova.
 static class VersaoLauncher {
-  public const string Atual = "1.3.3";
+  public const string Atual = "1.3.4";
   public const string Repo = "sugyua/gta6-ports-launcher";
   // so p/ teste do auto-update (--versao-simulada=0.9.0): finge ser
   // uma versao antiga p/ a verificacao achar a release nova de verdade
@@ -6311,10 +6313,13 @@ class Launcher : Form {
           vistas[j].Visible = j == vista;
           botoesVista[j].Apagado = j != vista;
         }
-        if (vista == 1 && !modsVerificados) VerificarModsClique();
-        if (vista == 2 && !catalogoCarregado) {
-          catalogoCarregado = true; CarregarListaCatalogo();
-        }
+        int vistaInicial = vista;
+        Shown += (s, e) => {
+          if (vistaInicial == 1 && !modsVerificados) VerificarModsClique();
+          if (vistaInicial == 2 && !catalogoCarregado) {
+            catalogoCarregado = true; CarregarListaCatalogo();
+          }
+        };
       }
     }
     return p;
@@ -6512,7 +6517,11 @@ class Launcher : Form {
       string.Join(", ", ports.ToArray());
   }
   void AtualizarRotulosMods() {
-    if (InvokeRequired) { BeginInvoke(new Action(AtualizarRotulosMods)); return; }
+    if (InvokeRequired) {
+      if (IsHandleCreated) BeginInvoke(new Action(AtualizarRotulosMods));
+      return;
+    }
+    if (!IsHandleCreated) return;
     int comUpdate = 0;
     foreach (var mod in ModsConhecidos) {
       Label rotulo;
