@@ -1,4 +1,10 @@
-﻿// GTA 6 - Ports: launcher proprio do Marcio (versao 1.3.4)
+﻿// GTA 6 - Ports: launcher proprio do Marcio (versao 1.3.5)
+// v1.3.5 (02/01/2027, relato dele com print): catalogo de mods nao
+// se adaptava a janela (vista fixa 972x520 no canto, textos e
+// botoes cortados no ultrawide) - LayoutMods refeito p/ as 3 vistas
+// ocuparem a largura util, cards do catalogo com capa real do
+// gtavimods + titulo + descricao abaixo + downloads, grade por
+// largura da janela.
 // v1.3.4 (02/01/2027): correcao da v1.3.3 - verificar mods/catalogo
 // so depois da janela existir (thread nao toca rotulo sem handle).
 // v1.3.3 (02/01/2027, pedidos dele 15:50/15:51): atualizador de mods
@@ -48,15 +54,15 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("GTA 6 - Ports")]
 [assembly: AssemblyProduct("GTA 6 - Ports Launcher")]
 [assembly: AssemblyDescription("Launcher dos ports comunitarios do GTA 6 no Windows")]
-[assembly: AssemblyVersion("1.3.4.0")]
-[assembly: AssemblyFileVersion("1.3.4.0")]
+[assembly: AssemblyVersion("1.3.5.0")]
+[assembly: AssemblyFileVersion("1.3.5.0")]
 
 // Versao do proprio launcher (27/12/2026, pedido do Marcio p/ o primo
 // sempre ter a mesma versao que ele): subir aqui a cada release nova
 // no GitHub, com a tag v<versao> e os assets GTA6-Ports.exe +
 // GTA6-Ports.exe.sha256. Sem isso o auto-update nao enxerga a nova.
 static class VersaoLauncher {
-  public const string Atual = "1.3.4";
+  public const string Atual = "1.3.5";
   public const string Repo = "sugyua/gta6-ports-launcher";
   // so p/ teste do auto-update (--versao-simulada=0.9.0): finge ser
   // uma versao antiga p/ a verificacao achar a release nova de verdade
@@ -1552,6 +1558,22 @@ class Launcher : Form {
   static Control FilhoNome(Control pai, string nome) {
     foreach (Control c in pai.Controls) if (c.Name == nome) return c;
     return null;
+  }
+  static Control FilhoNomeRec(Control pai, string nome) {
+    foreach (Control c in pai.Controls) {
+      if (c.Name == nome) return c;
+      var achado = FilhoNomeRec(c, nome);
+      if (achado != null) return achado;
+    }
+    return null;
+  }
+  static List<Control> FilhosNomeRec(Control pai, string nome) {
+    var lista = new List<Control>();
+    foreach (Control c in pai.Controls) {
+      if (c.Name == nome) lista.Add(c);
+      lista.AddRange(FilhosNomeRec(c, nome));
+    }
+    return lista;
   }
   void MostrarPagina(int indice) {
     for (int i = 0; i < 6; i++) {
@@ -6154,6 +6176,7 @@ class Launcher : Form {
       b.Apagado = i != 0;
       b.Size = new Size(i == 2 ? 250 : 210, 44);
       b.Location = new Point(36 + i * 226 + (i == 2 ? 16 : 0), 104);
+      b.Name = "botaoVistaMods" + i;
       b.Click += (s, e) => {
         for (int j = 0; j < 3; j++) {
           vistas[j].Visible = j == indice;
@@ -6169,6 +6192,7 @@ class Launcher : Form {
       };
       p.Controls.Add(b);
       botoesVista[i] = b;
+      vistas[i].Name = "vistaMods" + i;
       vistas[i].Location = new Point(36, 160);
       vistas[i].Size = new Size(972, 520);
       vistas[i].BackColor = Tema.Fundo;
@@ -6195,12 +6219,14 @@ class Launcher : Form {
     painelListaMods.AutoScroll = true;
     vistaMeus.Controls.Add(painelListaMods);
     var adicionar = new BotaoPilula();
+    adicionar.Name = "adicionarMod";
     adicionar.Text = "Adicionar mod (.dll/.asi)";
     adicionar.Size = new Size(300, 48);
     adicionar.Location = new Point(246, 460);
     adicionar.Click += (s, e) => AdicionarMod();
     vistaMeus.Controls.Add(adicionar);
     var abrirPasta = new BotaoPilula();
+    abrirPasta.Name = "abrirPastaMods";
     abrirPasta.Text = "Abrir pasta de mods";
     abrirPasta.CorFundo = Color.FromArgb(36, 37, 44);
     abrirPasta.Size = new Size(260, 48);
@@ -6213,12 +6239,14 @@ class Launcher : Form {
     vistaMeus.Controls.Add(abrirPasta);
     // ----- vista Atualizador -----
     var verificarMods = new BotaoPilula();
+    verificarMods.Name = "verificarMods";
     verificarMods.Text = "Verificar atualizações de mods";
     verificarMods.Size = new Size(330, 48);
     verificarMods.Location = new Point(0, 0);
     verificarMods.Click += (s, e) => VerificarModsClique();
     vistaAtualizador.Controls.Add(verificarMods);
     var atualizarTodosMods = new BotaoPilula();
+    atualizarTodosMods.Name = "atualizarTodosMods";
     atualizarTodosMods.Text = "Atualizar todos os mods";
     atualizarTodosMods.CorFundo = Tema.Roxo;
     atualizarTodosMods.Size = new Size(300, 48);
@@ -6228,18 +6256,23 @@ class Launcher : Form {
     rotuloModsResumo = Rotulo(vistaAtualizador,
       "Clique em Verificar para conferir as fontes oficiais.",
       662, 14, 10, true, Tema.Dourado);
+    rotuloModsResumo.Name = "fixoResumoMods";
     int ym = 64;
     foreach (var mod in ModsConhecidos) {
       var copia = mod;
       var linha = new Panel();
+      linha.Name = "linhaAtualizadorMod";
       linha.Location = new Point(0, ym);
       linha.Size = new Size(972, 88);
       linha.BackColor = Tema.Cartao;
       vistaAtualizador.Controls.Add(linha);
-      Rotulo(linha, mod.Nome, 20, 8, 13, true, Tema.Texto);
-      Rotulo(linha, mod.Descricao, 20, 36, 9.5f, false, Tema.Suave);
+      Rotulo(linha, mod.Nome, 20, 8, 13, true, Tema.Texto).Name =
+        "fixoNomeModConhecido";
+      Rotulo(linha, mod.Descricao, 20, 36, 9.5f, false, Tema.Suave).Name =
+        "fixoDescModConhecido";
       rotuloMod[mod.Id] = Rotulo(linha, TextoStatusMod(mod),
         20, 58, 9.5f, true, Tema.Dourado);
+      rotuloMod[mod.Id].Name = "fixoStatusModConhecido";
       var botao = new BotaoPilula();
       botao.Text = "Atualizar";
       botao.CorFundo = Tema.Roxo;
@@ -6254,22 +6287,25 @@ class Launcher : Form {
     Rotulo(vistaAtualizador,
       "Mod fora dessa lista não tem atualização automática (sem fonte oficial verificável aqui). " +
       "Atualizar preserva ligado/desligado em cada port e nunca rebaixa versão.",
-      0, ym + 6, 9.5f, false, Tema.Suave);
+      0, ym + 6, 9.5f, false, Tema.Suave).Name = "fixoNotaAtualizador";
     // ----- vista Catalogo de sites -----
     Rotulo(vistaCatalogo, "Sites famosos de mods de GTA 6",
-      0, 0, 13, true, Tema.Texto);
+      0, 0, 13, true, Tema.Texto).Name = "fixoTituloSites";
     int ys = 34;
     foreach (string[] site in SitesMods) {
       string[] copia = site;
       var linha = new Panel();
+      linha.Name = "linhaSiteMod";
       linha.Location = new Point(0, ys);
       linha.Size = new Size(430, 56);
       linha.BackColor = Tema.Cartao;
       vistaCatalogo.Controls.Add(linha);
-      Rotulo(linha, copia[0], 14, 4, 11, true, Tema.Texto);
-      string descCurta = copia[1].Length > 58
-        ? copia[1].Substring(0, 58) + "…" : copia[1];
-      Rotulo(linha, descCurta, 14, 30, 8.5f, false, Tema.Suave);
+      Rotulo(linha, copia[0], 14, 4, 11, true, Tema.Texto).Name =
+        "fixoNomeSite";
+      var descSite = Rotulo(linha, copia[1], 14, 30, 8.5f, false,
+        Tema.Suave);
+      descSite.Name = "fixoDescSite";
+      descSite.AutoEllipsis = true;
       var abrirSite = new BotaoPilula();
       abrirSite.Text = "Abrir site";
       abrirSite.CorFundo = Color.FromArgb(36, 37, 44);
@@ -6297,6 +6333,8 @@ class Launcher : Form {
     rotuloCatalogoStatus = Rotulo(vistaCatalogo,
       "Lista do gtavimods.org (downloads reais do site).",
       446, 50, 9.5f, true, Tema.Dourado);
+    rotuloCatalogoStatus.Name = "fixoStatusCatalogo";
+    rotuloCatalogoStatus.AutoEllipsis = true;
     painelCatalogoLista = new Panel();
     painelCatalogoLista.Location = new Point(446, 78);
     painelCatalogoLista.Size = new Size(526, 442);
@@ -6891,6 +6929,9 @@ class Launcher : Form {
   };
   Panel painelCatalogoLista;
   bool catalogoBaixados = true, catalogoCarregado = false;
+  // v1.3.5: cards com capa; cache de imagens por URL
+  Dictionary<string, Image> cacheCapasMods =
+    new Dictionary<string, Image>();
   BotaoPilula botaoOrdemRecentes, botaoOrdemBaixados;
   Label rotuloCatalogoStatus;
   void AbrirUrl(string url) {
@@ -6902,7 +6943,7 @@ class Launcher : Form {
   }
   // lista publica do gtavimods: nome, descricao, downloads reais e link.
   // Ordenacao e do proprio site (sort=new / sort=downloads).
-  List<string[]> BuscarCatalogoGtaviMods(bool baixados) {
+  static List<string[]> BuscarCatalogoGtaviMods(bool baixados) {
     string url = "https://gtavimods.org/en/mods?sort=" +
       (baixados ? "downloads" : "new");
     ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072;
@@ -6917,26 +6958,58 @@ class Launcher : Form {
       html = leitor.ReadToEnd();
     var lista = new List<string[]>();
     var vistos = new List<string>();
-    var padrao = new Regex(
-      "data-mod=\"([^\"]+)\".*?<h3>(.*?)</h3>.*?" +
-      "<p class=\"card-sum\">(.*?)</p>.*?Downloads:</span>([\\d,]+)",
-      RegexOptions.Singleline);
-    foreach (Match m in padrao.Matches(html)) {
-      string slug = m.Groups[1].Value;
+    // v1.3.5: leitura em blocos por data-mod (regex unica no HTML
+    // inteiro travava com o grupo da capa). Cada bloco = um card.
+    string[] blocos = Regex.Split(html, "data-mod=\"");
+    for (int bi = 1; bi < blocos.Length && lista.Count < 30; bi++) {
+      string bloco = blocos[bi];
+      if (bloco.Length > 12000) bloco = bloco.Substring(0, 12000);
+      var mSlug = Regex.Match(bloco, "^([^\"]+)\"");
+      var mNome = Regex.Match(bloco, "<h3>(.*?)</h3>",
+        RegexOptions.Singleline);
+      var mDesc = Regex.Match(bloco,
+        "<p class=\"card-sum\">(.*?)</p>", RegexOptions.Singleline);
+      var mDownloads = Regex.Match(bloco, "Downloads:</span>([\\d,]+)");
+      if (!mSlug.Success || !mNome.Success || !mDownloads.Success)
+        continue;
+      string slug = mSlug.Groups[1].Value;
       if (vistos.Contains(slug)) continue;
       vistos.Add(slug);
-      string nome = LimparHtml(m.Groups[2].Value);
-      string desc = LimparHtml(m.Groups[3].Value);
-      lista.Add(new[] { nome, desc, m.Groups[4].Value,
-        "https://gtavimods.org/en/mods/" + slug });
-      if (lista.Count >= 30) break;
+      string nome = LimparHtml(mNome.Groups[1].Value);
+      string desc = mDesc.Success ? LimparHtml(mDesc.Groups[1].Value) : "";
+      // capa do card: primeira imagem do bloco (img src/data-src ou
+      // background-image), resolvida p/ URL absoluta
+      string capa = "";
+      var mi = Regex.Match(bloco,
+        "<img[^>]+(?:src|data-src)=\"([^\"]+)\"", RegexOptions.IgnoreCase);
+      if (!mi.Success)
+        mi = Regex.Match(bloco,
+          "background-image:\\s*url\\(['\"]?([^)'\"]+)",
+          RegexOptions.IgnoreCase);
+      if (mi.Success) {
+        capa = mi.Groups[1].Value.Replace("&amp;", "&");
+        if (capa.StartsWith("//")) capa = "https:" + capa;
+        else if (capa.StartsWith("/")) capa = "https://gtavimods.org" + capa;
+        else if (!capa.StartsWith("http"))
+          capa = "https://gtavimods.org/" + capa.TrimStart('/');
+      }
+      lista.Add(new[] { nome, desc, mDownloads.Groups[1].Value,
+        "https://gtavimods.org/en/mods/" + slug, capa });
     }
     return lista;
   }
   static string LimparHtml(string txt) {
     txt = Regex.Replace(txt ?? "", "<[^>]+>", " ");
     txt = txt.Replace("&amp;", "&").Replace("&quot;", "\"")
-      .Replace("&#39;", "'").Replace("&nbsp;", " ");
+      .Replace("&#39;", "'").Replace("&#x27;", "'")
+      .Replace("&rsquo;", "'").Replace("&lsquo;", "'")
+      .Replace("&rdquo;", "\"").Replace("&ldquo;", "\"")
+      .Replace("&hellip;", "…").Replace("&nbsp;", " ");
+    txt = Regex.Replace(txt, "&#(\\d+);", mm => {
+      int codigo;
+      return int.TryParse(mm.Groups[1].Value, out codigo)
+        ? ((char)codigo).ToString() : " ";
+    });
     return Regex.Replace(txt, @"\s+", " ").Trim();
   }
   void CarregarListaCatalogo() {
@@ -6967,29 +7040,132 @@ class Launcher : Form {
       rotuloCatalogoStatus.Text = "gtavimods.org · " +
         (baixados ? "mais baixados" : "mais recentes") + " · " +
         lista.Count + " mods (downloads reais do site; clique abre a página)";
-    int y = 10;
     foreach (string[] item in lista) {
       string[] copia = item;
-      var linha = new Panel();
-      linha.Location = new Point(10, y);
-      linha.Size = new Size(486, 52);
-      linha.BackColor = Color.FromArgb(20, 20, 27);
-      painelCatalogoLista.Controls.Add(linha);
-      string nomeCurto = copia[0].Length > 44
-        ? copia[0].Substring(0, 44) + "…" : copia[0];
-      Rotulo(linha, nomeCurto, 12, 4, 10.5f, true, Tema.Texto);
-      Rotulo(linha, "⬇ " + copia[2] + " downloads", 12, 28, 9, true,
-        Tema.Dourado);
+      // card igual aos sites de mods: capa em cima, titulo, descricao
+      // abaixo, downloads e botao Abrir. Clique no card abre a pagina.
+      var card = new Panel();
+      card.Name = "cardCatalogoMod";
+      card.Tag = copia;
+      card.BackColor = Color.FromArgb(20, 20, 27);
+      card.Cursor = Cursors.Hand;
+      card.Click += (s2, e2) => AbrirUrl(copia[3]);
+      painelCatalogoLista.Controls.Add(card);
+      var capa = new PictureBox();
+      capa.Name = "capaCardMod";
+      capa.BackColor = Color.FromArgb(38, 28, 58);
+      capa.SizeMode = PictureBoxSizeMode.Zoom;
+      capa.Cursor = Cursors.Hand;
+      capa.Click += (s2, e2) => AbrirUrl(copia[3]);
+      // sem capa no site: fundo roxo com as iniciais do mod
+      capa.Paint += (s2, e2) => {
+        if (capa.Image != null) return;
+        string nome = copia[0] ?? "?";
+        string iniciais = nome.Length > 0 ? nome.Substring(0, 1) : "?";
+        int espaco = nome.IndexOf(' ');
+        if (espaco > 0 && espaco + 1 < nome.Length)
+          iniciais += nome.Substring(espaco + 1, 1);
+        using (var fonte = new Font("Segoe UI", 34, FontStyle.Bold))
+        using (var pincel = new SolidBrush(Color.FromArgb(190, 160, 255)))
+          e2.Graphics.DrawString(iniciais.ToUpper(), fonte, pincel,
+            new RectangleF(0, 0, capa.Width, capa.Height),
+            new StringFormat {
+              Alignment = StringAlignment.Center,
+              LineAlignment = StringAlignment.Center });
+      };
+      card.Controls.Add(capa);
+      var titulo = Rotulo(card, copia[0], 14, 0, 12, true, Tema.Texto);
+      titulo.Name = "fixoTituloCardMod";
+      titulo.AutoEllipsis = true;
+      titulo.Cursor = Cursors.Hand;
+      titulo.Click += (s2, e2) => AbrirUrl(copia[3]);
+      var desc = Rotulo(card, copia[1], 14, 0, 9.5f, false, Tema.Suave);
+      desc.Name = "fixoDescCardMod";
+      desc.AutoEllipsis = true;
+      desc.Cursor = Cursors.Hand;
+      desc.Click += (s2, e2) => AbrirUrl(copia[3]);
+      var downloads = Rotulo(card, "⬇ " + copia[2] + " downloads",
+        14, 0, 9.5f, true, Tema.Dourado);
+      downloads.Name = "fixoDownloadsCardMod";
       var abrir = new BotaoPilula();
+      abrir.Name = "abrirCardMod";
       abrir.Text = "Abrir";
       abrir.CorFundo = Tema.Roxo;
-      abrir.Size = new Size(84, 36);
-      abrir.Location = new Point(390, 8);
-      abrir.Click += (s, e) => AbrirUrl(copia[3]);
-      linha.Controls.Add(abrir);
-      y += 60;
+      abrir.Size = new Size(96, 38);
+      abrir.Click += (s2, e2) => AbrirUrl(copia[3]);
+      card.Controls.Add(abrir);
+      if (copia.Length > 4 && copia[4] != "")
+        CarregarCapaMod(capa, copia[4]);
     }
     AplicarEscala();
+  }
+  // baixa a capa em segundo plano e guarda em cache por URL
+  void CarregarCapaMod(PictureBox capa, string url) {
+    Image pronta;
+    lock (cacheCapasMods)
+      if (cacheCapasMods.TryGetValue(url, out pronta)) {
+        capa.Image = pronta;
+        return;
+      }
+    new Thread(() => {
+      try {
+        ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072;
+        var pedido = (HttpWebRequest)WebRequest.Create(url);
+        pedido.UserAgent = "Mozilla/5.0 GTA6-Ports-Launcher";
+        pedido.Timeout = 20000;
+        using (var resposta = (HttpWebResponse)pedido.GetResponse())
+        using (var fluxo = resposta.GetResponseStream())
+        using (var ms = new MemoryStream()) {
+          fluxo.CopyTo(ms);
+          ms.Position = 0;
+          using (var img = Image.FromStream(ms)) {
+            var copiaImg = new Bitmap(img);
+            lock (cacheCapasMods) cacheCapasMods[url] = copiaImg;
+            if (IsHandleCreated) BeginInvoke(new Action(() => {
+              if (!capa.IsDisposed) { capa.Image = copiaImg; capa.Invalidate(); }
+            }));
+          }
+        }
+      } catch { /* sem capa: fica o fundo com iniciais */ }
+    }).Start();
+  }
+  // grade de cards ocupando a largura do painel: mais colunas no
+  // ultrawide maximizado, menos na janela menor, rolagem vertical.
+  void LayoutCatalogoCards() {
+    if (painelCatalogoLista == null) return;
+    var cards = FilhosNomeRec(painelCatalogoLista, "cardCatalogoMod");
+    if (cards.Count == 0) return;
+    int largura = painelCatalogoLista.ClientSize.Width;
+    if (largura < 200) return;
+    int gap = 16;
+    int cols = largura >= 2150 ? 5 : largura >= 1650 ? 4
+      : largura >= 1120 ? 3 : largura >= 700 ? 2 : 1;
+    int cardW = (largura - 20 - (cols - 1) * gap) / cols;
+    int capaH = Limitar(cardW * 9 / 16, 130, 270);
+    int cardH = capaH + 158;
+    for (int i = 0; i < cards.Count; i++) {
+      var card = cards[i];
+      int col = i % cols, lin = i / cols;
+      card.Bounds = new Rectangle(10 + col * (cardW + gap),
+        10 + lin * (cardH + gap), cardW, cardH);
+      var capa = FilhoNome(card, "capaCardMod");
+      if (capa != null) capa.Bounds = new Rectangle(0, 0, cardW, capaH);
+      var titulo = FilhoNome(card, "fixoTituloCardMod");
+      if (titulo != null)
+        titulo.Bounds = new Rectangle(16, capaH + 10, cardW - 28, 30);
+      var desc = FilhoNome(card, "fixoDescCardMod");
+      if (desc != null)
+        desc.Bounds = new Rectangle(16, capaH + 44, cardW - 28, 60);
+      var downloads = FilhoNome(card, "fixoDownloadsCardMod");
+      if (downloads != null)
+        downloads.Bounds = new Rectangle(16, cardH - 40, cardW - 140, 28);
+      var abrir = FilhoNome(card, "abrirCardMod");
+      if (abrir != null)
+        abrir.Bounds = new Rectangle(cardW - 112, cardH - 50, 96, 38);
+    }
+    int linhas = (cards.Count + cols - 1) / cols;
+    painelCatalogoLista.AutoScrollMinSize =
+      new Size(0, 20 + linhas * cardH + (linhas - 1) * gap);
   }
   void AlternarOrdemCatalogo(bool baixados) {
     catalogoBaixados = baixados;
@@ -7117,7 +7293,8 @@ class Launcher : Form {
   void AjustarRotulos(Control pai, int conteudoW) {
     foreach (Control c in pai.Controls) {
       var l = c as Label;
-      if (l != null && c.Parent != null && !l.Text.Contains("\n")) {
+      if (l != null && c.Parent != null && !l.Text.Contains("\n") &&
+          !(l.Name ?? "").StartsWith("fixo")) {
         var medida = TextRenderer.MeasureText(l.Text, l.Font);
         int maximo = c.Parent.ClientSize.Width - l.Left - 12;
         if (maximo > 60) l.Width = Math.Min(medida.Width + 10, maximo);
@@ -7368,19 +7545,43 @@ class Launcher : Form {
   void LayoutMods(int conteudoW, int paginaH, int m, float fs) {
     var p = paginas[5];
     if (p == null || painelListaMods == null) return;
-    int listaW = Limitar((int)(conteudoW * 0.17), 200, 300);
-    int y = (int)(108 * fs);
+    // v1.3.5: as 3 vistas ocupam a largura util de verdade (antes a
+    // vista era fixa 972x520 e o layout antigo jogava os botoes de
+    // vista pro rodape - print dele de 02/01 16:18).
+    int vistaW = conteudoW - m * 2;
+    int botoesY = (int)(104 * fs);
+    int botoesH = Limitar((int)(46 * fs), 42, 56);
+    int[] largurasVista = { 220, 220, 270 };
+    int bx = m;
+    for (int i = 0; i < 3; i++) {
+      var b = FilhoNome(p, "botaoVistaMods" + i);
+      if (b == null) continue;
+      b.Bounds = new Rectangle(bx, botoesY,
+        Limitar((int)(largurasVista[i] * fs), 180, 320), botoesH);
+      bx += b.Width + 16;
+    }
+    int vistaY = botoesY + botoesH + 14;
+    int vistaH = Math.Max(300, paginaH - vistaY - 14);
+    var vistas = new Control[3];
+    for (int i = 0; i < 3; i++) {
+      vistas[i] = FilhoNome(p, "vistaMods" + i);
+      if (vistas[i] != null)
+        vistas[i].Bounds = new Rectangle(m, vistaY, vistaW, vistaH);
+    }
+    // ----- vista Meus mods -----
+    int listaW = Limitar((int)(vistaW * 0.17), 200, 300);
     int qtdMods = Math.Max(1, Ativos().Count);
-    int itemH = Limitar((paginaH - y - 16) / qtdMods - 8, 34, 56);
+    int itemH = Limitar((vistaH - 8) / qtdMods - 8, 34, 56);
+    int y = 0;
     foreach (string port in Ativos()) {
       if (!botoesPortMods.ContainsKey(port)) continue;
-      botoesPortMods[port].Bounds = new Rectangle(m, y, listaW, itemH);
+      botoesPortMods[port].Bounds = new Rectangle(0, y, listaW, itemH);
       y += itemH + 8;
     }
-    int painelX = m + listaW + Limitar((int)(conteudoW * 0.025), 24, 56);
-    int painelW = conteudoW - painelX - m;
-    int painelH = Math.Max(280, paginaH - (int)(108 * fs) - (int)(84 * fs));
-    painelListaMods.Bounds = new Rectangle(painelX, (int)(108 * fs), painelW, painelH);
+    int painelX = listaW + Limitar((int)(vistaW * 0.025), 24, 56);
+    int painelW = vistaW - painelX;
+    int painelH = Math.Max(240, vistaH - 66);
+    painelListaMods.Bounds = new Rectangle(painelX, 0, painelW, painelH);
     foreach (Control c in painelListaMods.Controls) {
       var linha = c as Panel;
       if (linha == null) continue;
@@ -7397,13 +7598,92 @@ class Launcher : Form {
         direita = b.Left - 12;
       }
     }
-    var filhos = Filhos(p);
-    var botoes = filhos.FindAll(x => x is BotaoPilula);
-    int bx = painelX;
-    foreach (var b in botoes) {
-      b.Height = Limitar((int)(48 * fs), 44, 58);
-      b.Location = new Point(bx, paginaH - b.Height - 22);
-      bx += b.Width + 18;
+    var adicionar = FilhoNomeRec(p, "adicionarMod");
+    if (adicionar != null)
+      adicionar.Bounds = new Rectangle(painelX, vistaH - 54, 300, 48);
+    var abrirPasta = FilhoNomeRec(p, "abrirPastaMods");
+    if (abrirPasta != null)
+      abrirPasta.Bounds = new Rectangle(painelX + 316, vistaH - 54, 260, 48);
+    // ----- vista Atualizador -----
+    var verificar = FilhoNomeRec(p, "verificarMods");
+    if (verificar != null) verificar.Bounds = new Rectangle(0, 0, 340, 48);
+    var atualizarTodos = FilhoNomeRec(p, "atualizarTodosMods");
+    if (atualizarTodos != null)
+      atualizarTodos.Bounds = new Rectangle(356, 0, 310, 48);
+    if (rotuloModsResumo != null)
+      rotuloModsResumo.Bounds = new Rectangle(682, 12,
+        Math.Max(200, vistaW - 682), 30);
+    var linhasAtualizador = FilhosNomeRec(p, "linhaAtualizadorMod");
+    int notaH = 34;
+    int linhaH = linhasAtualizador.Count > 0
+      ? Limitar((vistaH - 64 - notaH) / linhasAtualizador.Count - 10, 76, 118)
+      : 88;
+    int ym = 64;
+    foreach (var linha in linhasAtualizador) {
+      linha.Bounds = new Rectangle(0, ym, vistaW, linhaH);
+      foreach (Control c in linha.Controls) {
+        var botao = c as BotaoPilula;
+        if (botao != null) {
+          botao.Bounds = new Rectangle(vistaW - 204, (linhaH - 46) / 2,
+            180, 46);
+          continue;
+        }
+        var rotulo = c as Label;
+        if (rotulo == null) continue;
+        rotulo.Width = Math.Max(240, vistaW - 260);
+        if (rotulo.Name == "fixoDescModConhecido") rotulo.Top = 38;
+        if (rotulo.Name == "fixoStatusModConhecido")
+          rotulo.Top = linhaH - 30;
+      }
+      ym += linhaH + 10;
+    }
+    var nota = FilhoNomeRec(p, "fixoNotaAtualizador");
+    if (nota != null)
+      nota.Bounds = new Rectangle(0, Math.Min(ym + 2, vistaH - notaH),
+        vistaW, notaH);
+    // ----- vista Catalogo de sites -----
+    int sitesW = vistaW >= 1500
+      ? Limitar((int)(vistaW * 0.22), 340, 480)
+      : Limitar((int)(vistaW * 0.34), 290, 380);
+    var tituloSites = FilhoNomeRec(p, "fixoTituloSites");
+    if (tituloSites != null)
+      tituloSites.Bounds = new Rectangle(0, 0, sitesW, 32);
+    var linhasSites = FilhosNomeRec(p, "linhaSiteMod");
+    int siteH = linhasSites.Count > 0
+      ? Limitar((vistaH - 40) / linhasSites.Count - 8, 54, 92) : 64;
+    int ys = 40;
+    foreach (var linha in linhasSites) {
+      linha.Bounds = new Rectangle(0, ys, sitesW, siteH);
+      foreach (Control c in linha.Controls) {
+        var botao = c as BotaoPilula;
+        if (botao != null) {
+          botao.Bounds = new Rectangle(sitesW - 118, (siteH - 38) / 2,
+            104, 38);
+          continue;
+        }
+        var rotulo = c as Label;
+        if (rotulo == null) continue;
+        if (rotulo.Name == "fixoNomeSite")
+          rotulo.Bounds = new Rectangle(16, 6, sitesW - 146, 26);
+        else if (rotulo.Name == "fixoDescSite")
+          rotulo.Bounds = new Rectangle(16, 32, sitesW - 146,
+            Math.Max(20, siteH - 36));
+      }
+      ys += siteH + 8;
+    }
+    int listaX = sitesW + Limitar((int)(vistaW * 0.02), 20, 44);
+    int listaCatalogoW = vistaW - listaX;
+    if (botaoOrdemRecentes != null)
+      botaoOrdemRecentes.Bounds = new Rectangle(listaX, 0, 200, 46);
+    if (botaoOrdemBaixados != null)
+      botaoOrdemBaixados.Bounds = new Rectangle(listaX + 216, 0, 200, 46);
+    if (rotuloCatalogoStatus != null)
+      rotuloCatalogoStatus.Bounds = new Rectangle(listaX, 54,
+        listaCatalogoW, 28);
+    if (painelCatalogoLista != null) {
+      painelCatalogoLista.Bounds = new Rectangle(listaX, 86,
+        listaCatalogoW, Math.Max(240, vistaH - 86));
+      LayoutCatalogoCards();
     }
     p.AutoScrollMinSize = new Size(0, paginaH);
   }
@@ -7694,6 +7974,80 @@ class Launcher : Form {
         return;
       }
     }
+    // v1.3.5: print do catalogo fora da tela (--v135-print=WxH, com
+    // --pagina=5 --vista-mods=2): janela em -12000,-12000 p/ nao
+    // aparecer na tela do Marcio, espera a lista/capas e desenha num
+    // bitmap p/ conferencia de layout maximizado e janela menor.
+    foreach (string a in Environment.GetCommandLineArgs()) {
+      if (!a.StartsWith("--v135-print=")) continue;
+      try {
+        var mt = Regex.Match(a, @"(\d+)x(\d+)");
+        int tw = int.Parse(mt.Groups[1].Value);
+        int th = int.Parse(mt.Groups[2].Value);
+        Config.Carregar();
+        var launcherPrint = new Launcher();
+        launcherPrint.StartPosition = FormStartPosition.Manual;
+        launcherPrint.Location = new Point(-12000, -12000);
+        launcherPrint.ClientSize = new Size(tw, th);
+        launcherPrint.MostrarPagina(5);
+        launcherPrint.Show();
+        launcherPrint.AplicarEscala();
+        for (int i = 0; i < 300; i++) {
+          Application.DoEvents();
+          Thread.Sleep(100);
+          int cards = launcherPrint.painelCatalogoLista == null ? 0
+            : launcherPrint.painelCatalogoLista.Controls.Count;
+          if (cards > 0 && i > 60) break;
+        }
+        Application.DoEvents();
+        launcherPrint.AplicarEscala();
+        Application.DoEvents();
+        using (var bmp = new Bitmap(tw, th)) {
+          launcherPrint.DrawToBitmap(bmp, new Rectangle(0, 0, tw, th));
+          bmp.Save(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,
+            "v135-print-" + tw + "x" + th + ".png"),
+            System.Drawing.Imaging.ImageFormat.Png);
+        }
+        launcherPrint.Close();
+      } catch (Exception ex) {
+        try { File.WriteAllText(Path.Combine(
+          AppDomain.CurrentDomain.BaseDirectory, "erro-teste.txt"),
+          ex.ToString()); } catch { }
+      }
+      return;
+    }
+    // v1.3.5 teste sem janela (--v135-texto): catalogo com capa e
+    // descricao nas duas ordens, gravando v135-teste.txt.
+    foreach (string a in Environment.GetCommandLineArgs()) {
+      if (a != "--v135-texto") continue;
+      var sb135 = new StringBuilder();
+      try {
+        Config.Carregar();
+        foreach (bool baixados in new[] { true, false }) {
+          var lista = BuscarCatalogoGtaviMods(baixados);
+          int comCapa = 0;
+          foreach (var item in lista)
+            if (item.Length > 4 && item[4] != "") comCapa++;
+          sb135.AppendLine("catalogo " +
+            (baixados ? "mais baixados" : "mais recentes") + ": " +
+            lista.Count + " mods, " + comCapa + " com capa");
+          for (int n = 0; n < Math.Min(5, lista.Count); n++)
+            sb135.AppendLine("  " + lista[n][0] + " | downloads " +
+              lista[n][2] + " | capa " +
+              (lista[n].Length > 4 ? lista[n][4] : "") +
+              " | desc " + lista[n][1]);
+        }
+        sb135.AppendLine("PRONTO v135");
+      } catch (Exception ex) {
+        sb135.AppendLine("ERRO: " + ex);
+      }
+      try {
+        File.WriteAllText(Path.Combine(
+          AppDomain.CurrentDomain.BaseDirectory, "v135-teste.txt"),
+          sb135.ToString(), new UTF8Encoding(false));
+      } catch { }
+      return;
+    }
     // print isolado da aba Mods (--v133-print=<vista>): desenha a
     // janela num bitmap sem mostrar na tela (conferencia de layout)
     foreach (string a in Environment.GetCommandLineArgs()) {
@@ -7738,7 +8092,7 @@ class Launcher : Form {
             launcher133.TextoStatusMod(mod) + " | update=" +
             launcher133.ModTemUpdate(mod));
         foreach (bool baixados in new[] { true, false }) {
-          var lista = launcher133.BuscarCatalogoGtaviMods(baixados);
+          var lista = BuscarCatalogoGtaviMods(baixados);
           sb133.AppendLine("catalogo " +
             (baixados ? "mais baixados" : "mais recentes") + ": " +
             lista.Count + " mods");
