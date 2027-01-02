@@ -1,4 +1,10 @@
-﻿// GTA 6 - Ports: launcher proprio do Marcio (versao 1.3.2)
+﻿// GTA 6 - Ports: launcher proprio do Marcio (versao 1.3.3)
+// v1.3.3 (02/01/2027, pedidos dele 15:50/15:51): atualizador de mods
+// na aba Mods (Real Car Logos, Local-Interactive, Exit Game e
+// Protagonist Swap da fonte oficial do autor, hash quando publicado,
+// preservando ligado/desligado, sem rebaixar) + catalogo de sites
+// famosos de mods com lista do gtavimods ordenavel (mais recentes x
+// mais baixados, downloads reais).
 // v1.3.2 (02/01/2027, relato dele): FPS do WingVIn nao contava -
 // o launcher procurava logs\\play.log(.err), mas o WingVIn grava
 // logs\\<sessao>.log com linhas speed_log (sem draws). Le o log
@@ -40,15 +46,15 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("GTA 6 - Ports")]
 [assembly: AssemblyProduct("GTA 6 - Ports Launcher")]
 [assembly: AssemblyDescription("Launcher dos ports comunitarios do GTA 6 no Windows")]
-[assembly: AssemblyVersion("1.3.2.0")]
-[assembly: AssemblyFileVersion("1.3.2.0")]
+[assembly: AssemblyVersion("1.3.3.0")]
+[assembly: AssemblyFileVersion("1.3.3.0")]
 
 // Versao do proprio launcher (27/12/2026, pedido do Marcio p/ o primo
 // sempre ter a mesma versao que ele): subir aqui a cada release nova
 // no GitHub, com a tag v<versao> e os assets GTA6-Ports.exe +
 // GTA6-Ports.exe.sha256. Sem isso o auto-update nao enxerga a nova.
 static class VersaoLauncher {
-  public const string Atual = "1.3.2";
+  public const string Atual = "1.3.3";
   public const string Repo = "sugyua/gta6-ports-launcher";
   // so p/ teste do auto-update (--versao-simulada=0.9.0): finge ser
   // uma versao antiga p/ a verificacao achar a release nova de verdade
@@ -91,7 +97,7 @@ static class Config {
       foreach (Match mf in Regex.Matches(txt, "\"upd:([^\"]+)\"\\s*:\\s*\"([^\"]+)\""))
         AtualizadoSalvo[mf.Groups[1].Value] = mf.Groups[2].Value;
       foreach (Match mf in Regex.Matches(txt,
-          "\"((?:hist|fpsver|tempo|pw|notif|saveperguntado|release|mortoRecusado|fixado|caminhoLog|caminhoSave|engasgo|saude|canario):[^\"]+|ordem|driver|tempoLogs|avisos|ultimaAbertura|ocultos|testeSave)\"\\s*:\\s*\"([^\"]*)\""))
+          "\"((?:hist|fpsver|tempo|pw|notif|saveperguntado|release|mortoRecusado|fixado|caminhoLog|caminhoSave|engasgo|saude|canario|modver):[^\"]+|ordem|driver|tempoLogs|avisos|ultimaAbertura|ocultos|testeSave)\"\\s*:\\s*\"([^\"]*)\""))
         Extra[mf.Groups[1].Value] = mf.Groups[2].Value;
       var mj = Regex.Match(txt, "\"janela\"\\s*:\\s*\"([^\"]+)\"");
       if (mj.Success) Janela = mj.Groups[1].Value;
@@ -3573,7 +3579,7 @@ class Launcher : Form {
     get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory,
       "catalogo-cache.json"); }
   }
-  void CarregarCatalogo() {
+  void CarregarCatalogoMods() {
     string json = null;
     try {
       json = Util.BaixarTexto(
@@ -5013,7 +5019,7 @@ class Launcher : Form {
       verificacaoIncompleta = false;
       AtualizarBotaoAtualizarTodos();
       Log("Verificando atualizacoes nas fontes oficiais...");
-      CarregarCatalogo();
+      CarregarCatalogoMods();
       var fontes = Fontes();
       string[] nomes = Ativos().ToArray();
       string[] instaladas = new string[nomes.Length];
@@ -5818,7 +5824,7 @@ class Launcher : Form {
       var atuais = new List<string>();
       var falhas = new List<string>();
       Log("Atualizar todos: verificando nas fontes oficiais...");
-      CarregarCatalogo();
+      CarregarCatalogoMods();
       var fontes = Fontes();
       var fixadosPulados = new List<string>();
       foreach (string nome in Ativos()) {
@@ -6129,43 +6135,188 @@ class Launcher : Form {
   Panel PaginaMods() {
     var p = new Panel();
     p.BackColor = Tema.Fundo;
-    TituloPagina(p, "Mods", "Ligar e desligar renomeando para .off.");
-    int y = 112;
+    TituloPagina(p, "Mods",
+      "Seus mods, atualizador dos conhecidos e catálogo de sites.");
+    // tres vistas: Meus mods | Atualizador | Catalogo de sites
+    var vistaMeus = new Panel();
+    var vistaAtualizador = new Panel();
+    var vistaCatalogo = new Panel();
+    Panel[] vistas = { vistaMeus, vistaAtualizador, vistaCatalogo };
+    string[] nomesVistas = { "Meus mods", "Atualizador", "Catálogo de sites" };
+    var botoesVista = new BotaoPilula[3];
+    for (int i = 0; i < 3; i++) {
+      int indice = i;
+      var b = new BotaoPilula();
+      b.Text = nomesVistas[i];
+      b.CorFundo = Tema.Roxo;
+      b.Apagado = i != 0;
+      b.Size = new Size(i == 2 ? 250 : 210, 44);
+      b.Location = new Point(36 + i * 226 + (i == 2 ? 16 : 0), 104);
+      b.Click += (s, e) => {
+        for (int j = 0; j < 3; j++) {
+          vistas[j].Visible = j == indice;
+          botoesVista[j].Apagado = j != indice;
+          botoesVista[j].Invalidate();
+        }
+        if (indice == 1 && !modsVerificados && !modsOcupado)
+          VerificarModsClique();
+        if (indice == 2 && !catalogoCarregado) {
+          catalogoCarregado = true;
+          CarregarListaCatalogo();
+        }
+      };
+      p.Controls.Add(b);
+      botoesVista[i] = b;
+      vistas[i].Location = new Point(36, 160);
+      vistas[i].Size = new Size(972, 520);
+      vistas[i].BackColor = Tema.Fundo;
+      vistas[i].Visible = i == 0;
+      p.Controls.Add(vistas[i]);
+    }
+    // ----- vista Meus mods (a de sempre) -----
+    int y = 4;
     foreach (string port in Ativos()) {
       string nome = port;
       var item = new NavItem(nome);
-      item.Size = new Size(210, 44);
-      item.Location = new Point(36, y);
+      item.Size = new Size(210, 42);
+      item.Location = new Point(0, y);
       item.BackColor = Tema.Fundo;
       item.Click += (s, e) => MostrarMods(nome);
-      p.Controls.Add(item);
+      vistaMeus.Controls.Add(item);
       botoesPortMods[nome] = item;
-      y += 52;
+      y += 48;
     }
     painelListaMods = new Panel();
-    painelListaMods.Location = new Point(282, 108);
-    painelListaMods.Size = new Size(720, 500);
+    painelListaMods.Location = new Point(246, 0);
+    painelListaMods.Size = new Size(726, 448);
     painelListaMods.BackColor = Tema.Cartao;
     painelListaMods.AutoScroll = true;
-    p.Controls.Add(painelListaMods);
+    vistaMeus.Controls.Add(painelListaMods);
     var adicionar = new BotaoPilula();
     adicionar.Text = "Adicionar mod (.dll/.asi)";
     adicionar.Size = new Size(300, 48);
-    adicionar.Location = new Point(282, 628);
+    adicionar.Location = new Point(246, 460);
     adicionar.Click += (s, e) => AdicionarMod();
-    p.Controls.Add(adicionar);
+    vistaMeus.Controls.Add(adicionar);
     var abrirPasta = new BotaoPilula();
     abrirPasta.Text = "Abrir pasta de mods";
     abrirPasta.CorFundo = Color.FromArgb(36, 37, 44);
     abrirPasta.Size = new Size(260, 48);
-    abrirPasta.Location = new Point(600, 628);
+    abrirPasta.Location = new Point(562, 460);
     abrirPasta.Click += (s, e) => {
       string pasta = PastaMods(portModsAtual);
       Directory.CreateDirectory(pasta);
       Abrir("explorer.exe", pasta, "\"" + pasta + "\"");
     };
-    p.Controls.Add(abrirPasta);
+    vistaMeus.Controls.Add(abrirPasta);
+    // ----- vista Atualizador -----
+    var verificarMods = new BotaoPilula();
+    verificarMods.Text = "Verificar atualizações de mods";
+    verificarMods.Size = new Size(330, 48);
+    verificarMods.Location = new Point(0, 0);
+    verificarMods.Click += (s, e) => VerificarModsClique();
+    vistaAtualizador.Controls.Add(verificarMods);
+    var atualizarTodosMods = new BotaoPilula();
+    atualizarTodosMods.Text = "Atualizar todos os mods";
+    atualizarTodosMods.CorFundo = Tema.Roxo;
+    atualizarTodosMods.Size = new Size(300, 48);
+    atualizarTodosMods.Location = new Point(346, 0);
+    atualizarTodosMods.Click += (s, e) => AtualizarTodosModsClique();
+    vistaAtualizador.Controls.Add(atualizarTodosMods);
+    rotuloModsResumo = Rotulo(vistaAtualizador,
+      "Clique em Verificar para conferir as fontes oficiais.",
+      662, 14, 10, true, Tema.Dourado);
+    int ym = 64;
+    foreach (var mod in ModsConhecidos) {
+      var copia = mod;
+      var linha = new Panel();
+      linha.Location = new Point(0, ym);
+      linha.Size = new Size(972, 88);
+      linha.BackColor = Tema.Cartao;
+      vistaAtualizador.Controls.Add(linha);
+      Rotulo(linha, mod.Nome, 20, 8, 13, true, Tema.Texto);
+      Rotulo(linha, mod.Descricao, 20, 36, 9.5f, false, Tema.Suave);
+      rotuloMod[mod.Id] = Rotulo(linha, TextoStatusMod(mod),
+        20, 58, 9.5f, true, Tema.Dourado);
+      var botao = new BotaoPilula();
+      botao.Text = "Atualizar";
+      botao.CorFundo = Tema.Roxo;
+      botao.Apagado = true;
+      botao.Size = new Size(180, 46);
+      botao.Location = new Point(768, 21);
+      botao.Click += (s, e) => AtualizarModClique(copia);
+      linha.Controls.Add(botao);
+      botaoMod[mod.Id] = botao;
+      ym += 98;
+    }
+    Rotulo(vistaAtualizador,
+      "Mod fora dessa lista não tem atualização automática (sem fonte oficial verificável aqui). " +
+      "Atualizar preserva ligado/desligado em cada port e nunca rebaixa versão.",
+      0, ym + 6, 9.5f, false, Tema.Suave);
+    // ----- vista Catalogo de sites -----
+    Rotulo(vistaCatalogo, "Sites famosos de mods de GTA 6",
+      0, 0, 13, true, Tema.Texto);
+    int ys = 34;
+    foreach (string[] site in SitesMods) {
+      string[] copia = site;
+      var linha = new Panel();
+      linha.Location = new Point(0, ys);
+      linha.Size = new Size(430, 56);
+      linha.BackColor = Tema.Cartao;
+      vistaCatalogo.Controls.Add(linha);
+      Rotulo(linha, copia[0], 14, 4, 11, true, Tema.Texto);
+      string descCurta = copia[1].Length > 58
+        ? copia[1].Substring(0, 58) + "…" : copia[1];
+      Rotulo(linha, descCurta, 14, 30, 8.5f, false, Tema.Suave);
+      var abrirSite = new BotaoPilula();
+      abrirSite.Text = "Abrir site";
+      abrirSite.CorFundo = Color.FromArgb(36, 37, 44);
+      abrirSite.Size = new Size(104, 38);
+      abrirSite.Location = new Point(312, 9);
+      abrirSite.Click += (s, e) => AbrirUrl(copia[2]);
+      linha.Controls.Add(abrirSite);
+      ys += 62;
+    }
+    botaoOrdemRecentes = new BotaoPilula();
+    botaoOrdemRecentes.Text = "Mais recentes";
+    botaoOrdemRecentes.CorFundo = Tema.Roxo;
+    botaoOrdemRecentes.Apagado = true;
+    botaoOrdemRecentes.Size = new Size(190, 44);
+    botaoOrdemRecentes.Location = new Point(446, 0);
+    botaoOrdemRecentes.Click += (s, e) => AlternarOrdemCatalogo(false);
+    vistaCatalogo.Controls.Add(botaoOrdemRecentes);
+    botaoOrdemBaixados = new BotaoPilula();
+    botaoOrdemBaixados.Text = "Mais baixados";
+    botaoOrdemBaixados.CorFundo = Tema.Roxo;
+    botaoOrdemBaixados.Size = new Size(190, 44);
+    botaoOrdemBaixados.Location = new Point(648, 0);
+    botaoOrdemBaixados.Click += (s, e) => AlternarOrdemCatalogo(true);
+    vistaCatalogo.Controls.Add(botaoOrdemBaixados);
+    rotuloCatalogoStatus = Rotulo(vistaCatalogo,
+      "Lista do gtavimods.org (downloads reais do site).",
+      446, 50, 9.5f, true, Tema.Dourado);
+    painelCatalogoLista = new Panel();
+    painelCatalogoLista.Location = new Point(446, 78);
+    painelCatalogoLista.Size = new Size(526, 442);
+    painelCatalogoLista.BackColor = Tema.Cartao;
+    painelCatalogoLista.AutoScroll = true;
+    vistaCatalogo.Controls.Add(painelCatalogoLista);
     MostrarMods(Ativos()[0]);
+    AtualizarRotulosMods();
+    foreach (string arg in Environment.GetCommandLineArgs()) {
+      if (!arg.StartsWith("--vista-mods=")) continue;
+      int vista;
+      if (int.TryParse(arg.Substring(13), out vista) && vista >= 0 && vista < 3) {
+        for (int j = 0; j < 3; j++) {
+          vistas[j].Visible = j == vista;
+          botoesVista[j].Apagado = j != vista;
+        }
+        if (vista == 1 && !modsVerificados) VerificarModsClique();
+        if (vista == 2 && !catalogoCarregado) {
+          catalogoCarregado = true; CarregarListaCatalogo();
+        }
+      }
+    }
     return p;
   }
   void MostrarMods(string port) {
@@ -6282,6 +6433,568 @@ class Launcher : Form {
       }
     }
   }
+
+  // ---------- v1.3.3: atualizador de mods + catalogo de sites ----------
+  // Pedido do Marcio (02/01/2027 15:50/15:51). Atualizador: so os mods
+  // conhecidos, da fonte oficial do autor (GitHub), versao mais nova
+  // incluindo prerelease, nunca rebaixa, hash quando publicado,
+  // preserva ligado/desligado (.off) em cada port, nao mexe com o jogo
+  // aberto e avisa quando cada um termina e quando termina tudo.
+  // Catalogo: sites famosos de mods de GTA 6 com link p/ o navegador e
+  // lista do gtavimods ordenavel (mais recentes x mais baixados, com
+  // downloads reais da pagina publica). Nada do catalogo baixa sozinho.
+  class ModConhecido {
+    public string Id, Nome, Arquivo, Repo, Padrao, Tipo, Descricao;
+  }
+  static readonly ModConhecido[] ModsConhecidos = {
+    new ModConhecido { Id = "logos", Nome = "Real Car Logos",
+      Arquivo = "carswap.dll", Repo = "robin00795/gta6-real-car-logos",
+      Padrao = @"^Vrais-Logos-Voitures-[\d.]+\.zip$", Tipo = "logos",
+      Descricao = "Logos e nomes reais nos carros (instalador do autor, minutos por port)" },
+    new ModConhecido { Id = "local", Nome = "Local-Interactive (conquistas/mapa)",
+      Arquivo = "local_achievements.dll", Repo = "Kindeeer/Local-Interactive",
+      Padrao = @"^local-interactive-[\d.]+\.zip$", Tipo = "zipdll",
+      Descricao = "Conquistas, checklist 100% e mapa no F7" },
+    new ModConhecido { Id = "exit", Nome = "Exit Game",
+      Arquivo = "larp_exit_game.dll", Repo = "Geofferey/larp-exit-game",
+      Padrao = @"^larp_exit_game\.dll$", Tipo = "dll",
+      Descricao = "Botão Sair do jogo no menu de pausa" },
+    new ModConhecido { Id = "swap", Nome = "Protagonist Swap",
+      Arquivo = "protagonist-swap.dll", Repo = "Sweet-Victory/protagonist-swap-mod",
+      Padrao = @"^protagonist-swap\.dll$", Tipo = "swap",
+      Descricao = "Jogar como qualquer personagem (F5/Page Up)" },
+  };
+  Dictionary<string, string[]> infoMod = new Dictionary<string, string[]>();
+  Dictionary<string, Label> rotuloMod = new Dictionary<string, Label>();
+  Dictionary<string, BotaoPilula> botaoMod = new Dictionary<string, BotaoPilula>();
+  bool modsOcupado = false, modsVerificados = false;
+  Label rotuloModsResumo;
+
+  // ports ativos onde o mod esta presente (ligado ou .off)
+  List<string> PortsComMod(ModConhecido mod) {
+    var lista = new List<string>();
+    foreach (string port in Ativos()) {
+      if (!PortTemMods(port)) continue;
+      string pasta = PastaMods(port);
+      if (File.Exists(Path.Combine(pasta, mod.Arquivo)) ||
+          File.Exists(Path.Combine(pasta, mod.Arquivo + ".off")))
+        lista.Add(port);
+    }
+    return lista;
+  }
+  string VersaoModRegistrada(ModConhecido mod) {
+    return Config.ExtraDe("modver:" + mod.Id, "");
+  }
+  bool ModTemUpdate(ModConhecido mod) {
+    string[] rel;
+    if (!infoMod.TryGetValue(mod.Id, out rel) || rel[0] == "?") return false;
+    string registrada = VersaoModRegistrada(mod);
+    return registrada == "" || CompararVersao(rel[0], registrada) > 0;
+  }
+  string TextoStatusMod(ModConhecido mod) {
+    var ports = PortsComMod(mod);
+    if (ports.Count == 0) return "não instalado em nenhum port ativo";
+    string registrada = VersaoModRegistrada(mod);
+    string instalada = registrada == ""
+      ? "versão instalada desconhecida (atualize pelo launcher p/ registrar)"
+      : "instalada v" + registrada;
+    string[] rel;
+    string fonte = "fonte oficial: github.com/" + mod.Repo;
+    if (!infoMod.TryGetValue(mod.Id, out rel))
+      return instalada + " · em " + string.Join(", ", ports.ToArray()) +
+        " · " + fonte;
+    if (rel[0] == "?")
+      return instalada + " · em " + string.Join(", ", ports.ToArray()) +
+        " · fonte não respondeu agora";
+    string nova = ModTemUpdate(mod)
+      ? "⬆ v" + rel[0] + " disponível" : "✓ na versão mais nova (v" + rel[0] + ")";
+    return instalada + " · " + nova + " · em " +
+      string.Join(", ", ports.ToArray());
+  }
+  void AtualizarRotulosMods() {
+    if (InvokeRequired) { BeginInvoke(new Action(AtualizarRotulosMods)); return; }
+    int comUpdate = 0;
+    foreach (var mod in ModsConhecidos) {
+      Label rotulo;
+      if (rotuloMod.TryGetValue(mod.Id, out rotulo))
+        rotulo.Text = TextoStatusMod(mod);
+      BotaoPilula botao;
+      if (botaoMod.TryGetValue(mod.Id, out botao)) {
+        bool presente = PortsComMod(mod).Count > 0;
+        botao.Enabled = presente && !modsOcupado;
+        botao.Apagado = !ModTemUpdate(mod);
+        botao.Text = ModTemUpdate(mod) ? "ATUALIZAR" : "Atualizar";
+        botao.Invalidate();
+      }
+      if (ModTemUpdate(mod) && PortsComMod(mod).Count > 0) comUpdate++;
+    }
+    if (rotuloModsResumo != null)
+      rotuloModsResumo.Text = !modsVerificados
+        ? "Clique em Verificar para conferir as fontes oficiais."
+        : comUpdate == 0
+          ? "✓ Todos os mods conhecidos estão na versão mais nova."
+          : "⬆ " + comUpdate + " mod(s) com atualização disponível.";
+  }
+  // confere as 4 fontes oficiais (thread de fundo)
+  void VerificarMods(bool avisar) {
+    foreach (var mod in ModsConhecidos) {
+      try {
+        infoMod[mod.Id] = ReleaseGithub(mod.Repo, mod.Padrao);
+        Log("Mods: " + mod.Nome + " mais nova na fonte oficial = v" +
+          infoMod[mod.Id][0] + ".");
+      } catch (Exception ex) {
+        infoMod[mod.Id] = new[] { "?", "", "", "", "", "0" };
+        Log("Mods: fonte do " + mod.Nome + " nao respondeu (" +
+          MensagemAmigavel(ex) + ").");
+      }
+      AtualizarRotulosMods();
+    }
+    modsVerificados = true;
+    AtualizarRotulosMods();
+    if (avisar) {
+      int n = 0;
+      foreach (var mod in ModsConhecidos)
+        if (ModTemUpdate(mod) && PortsComMod(mod).Count > 0) n++;
+      Avisar("Verificação de mods pronta",
+        n == 0 ? "Nenhum mod conhecido com atualização."
+               : n + " mod(s) com atualização na aba Mods.");
+    }
+  }
+  void VerificarModsClique() {
+    if (modsOcupado) return;
+    rotuloModsResumo.Text = "Verificando as fontes oficiais dos mods...";
+    new Thread(() => VerificarMods(true)).Start();
+  }
+  static string UrlAssetRelease(string repo, string versao, string arquivo) {
+    return "https://github.com/" + repo + "/releases/download/v" +
+      versao + "/" + arquivo;
+  }
+  void BaixarArquivoMod(string url, string destino, string nome) {
+    Log("Mods: baixando " + nome + " de " + url);
+    ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072;
+    using (var wc = new Util.ClienteDownload()) {
+      wc.Headers.Add("User-Agent", "GTA6-Ports-Launcher");
+      wc.DownloadFile(url, destino);
+    }
+  }
+  // hash: arquivo .sha256 da release ou SHA unico nas notas; sem hash
+  // publicado, segue da fonte oficial avisando no log (nunca inventa)
+  void ConferirHashMod(ModConhecido mod, string[] rel, string arquivo) {
+    string esperado = "";
+    if (rel[2] != "") {
+      try { esperado = Util.BaixarTexto(rel[2]).ToLower(); } catch { }
+    }
+    if (esperado == "" && rel.Length > 4) {
+      var achados = new List<string>();
+      foreach (Match m in Regex.Matches(rel[4].ToLower(), @"\b[a-f0-9]{64}\b"))
+        if (!achados.Contains(m.Value)) achados.Add(m.Value);
+      if (achados.Count == 1) esperado = achados[0];
+    }
+    if (esperado == "") {
+      Log("Mods: " + mod.Nome + " sem SHA-256 publicado conferivel; " +
+        "download veio da fonte oficial, sem conferencia de hash.");
+      return;
+    }
+    string calculado = Util.Sha256(arquivo);
+    if (!esperado.Contains(calculado))
+      throw new Exception("assinatura SHA-256 do " + mod.Nome +
+        " nao bate; atualizacao cancelada por seguranca");
+    Log("Mods: assinatura do " + mod.Nome + " confere.");
+  }
+  // copia a DLL nova p/ cada port preservando ligado/desligado
+  int InstalarDllNosPorts(ModConhecido mod, string dllNova, List<string> ports) {
+    int ok = 0;
+    foreach (string port in ports) {
+      string pasta = PastaMods(port);
+      string ligada = Path.Combine(pasta, mod.Arquivo);
+      string desligada = ligada + ".off";
+      bool estavaDesligado = !File.Exists(ligada) && File.Exists(desligada);
+      File.Copy(dllNova, estavaDesligado ? desligada : ligada, true);
+      Log("Mods: " + mod.Nome + " atualizado no " + port +
+        (estavaDesligado ? " (segue desligado)" : "") + ".");
+      ok++;
+    }
+    return ok;
+  }
+  void EsvaziarDstorage(string pasta) {
+    try {
+      if (!Directory.Exists(pasta)) return;
+      foreach (string f in Directory.GetFiles(pasta, "*",
+          SearchOption.AllDirectories))
+        try { File.Delete(f); } catch { }
+      Log("Mods: cache dstorage esvaziado (" + pasta + ").");
+    } catch { }
+  }
+  // Real Car Logos: o instalador oficial constroi os patches a partir
+  // do jogo, port a port. Alimenta as respostas (pasta do jogo, pasta
+  // mods) pela entrada padrao; se ele pedir outra coisa, o log mostra.
+  bool InstalarLogosNoPort(string pastaInstalador, string port, ModConhecido mod) {
+    string pastaMods = PastaMods(port);
+    string ligada = Path.Combine(pastaMods, mod.Arquivo);
+    bool estavaDesligado = !File.Exists(ligada) && File.Exists(ligada + ".off");
+    DateTime antes = File.Exists(ligada) ? File.GetLastWriteTime(ligada)
+      : DateTime.MinValue;
+    string bat = null;
+    foreach (string cand in Directory.GetFiles(pastaInstalador, "*.bat",
+        SearchOption.AllDirectories)) {
+      string nomeBat = Path.GetFileName(cand).ToLower();
+      if (nomeBat.Contains("install") && !nomeBat.Contains("uninstall")) {
+        bat = cand; break;
+      }
+    }
+    if (bat == null) throw new Exception("Install.bat nao encontrado no pacote");
+    Log("Mods: Real Car Logos no " + port + " pelo instalador oficial " +
+      "(pode levar minutos)...");
+    var psi = new ProcessStartInfo("cmd.exe", "/c \"" + bat + "\"");
+    psi.WorkingDirectory = Path.GetDirectoryName(bat);
+    psi.UseShellExecute = false;
+    psi.CreateNoWindow = true;
+    psi.RedirectStandardInput = true;
+    psi.RedirectStandardOutput = true;
+    psi.RedirectStandardError = true;
+    using (var processo = Process.Start(psi)) {
+      var saida = new StringBuilder();
+      processo.OutputDataReceived += (s, e) => {
+        if (e.Data != null) lock (saida) saida.AppendLine(e.Data);
+      };
+      processo.ErrorDataReceived += (s, e) => {
+        if (e.Data != null) lock (saida) saida.AppendLine(e.Data);
+      };
+      processo.BeginOutputReadLine();
+      processo.BeginErrorReadLine();
+      processo.StandardInput.WriteLine(Caminhos.JogoDir);
+      processo.StandardInput.WriteLine(pastaMods);
+      processo.StandardInput.Flush();
+      if (!processo.WaitForExit(20 * 60 * 1000)) {
+        try { processo.Kill(); } catch { }
+        throw new Exception("instalador do Real Car Logos travou no " +
+          port + " (20 min) e foi encerrado");
+      }
+      string textoSaida;
+      lock (saida) textoSaida = saida.ToString();
+      string[] linhas = textoSaida.Split('\n');
+      for (int i = Math.Max(0, linhas.Length - 6); i < linhas.Length; i++)
+        if (linhas[i].Trim() != "") Log("Mods: [logos " + port + "] " +
+          linhas[i].Trim());
+    }
+    bool instalou = File.Exists(ligada) &&
+      File.GetLastWriteTime(ligada) > antes;
+    if (instalou && estavaDesligado) {
+      // preserva desligado: a DLL nova vira .off
+      if (File.Exists(ligada + ".off")) File.Delete(ligada + ".off");
+      File.Move(ligada, ligada + ".off");
+      Log("Mods: Real Car Logos no " + port + " segue desligado (.off).");
+    }
+    if (port == "Suspect") {
+      string cacheTxt = Path.Combine(Config.Pastas["Suspect"],
+        "cache-folder.txt");
+      if (File.Exists(cacheTxt))
+        EsvaziarDstorage(Path.Combine(
+          File.ReadAllText(cacheTxt).Trim(), "dstorage"));
+    }
+    if (port == "larp-more-better")
+      EsvaziarDstorage(Path.Combine(Config.Pastas[port], "dstorage"));
+    return instalou;
+  }
+  // atualiza UM mod em todos os ports onde ele esta (thread de fundo);
+  // devolve resumo; lanca excecao com o motivo se falhar
+  string AtualizarMod(ModConhecido mod) {
+    if (Util.JogoAberto())
+      throw new Exception("o jogo esta aberto; feche o jogo antes");
+    string[] rel;
+    if (!infoMod.TryGetValue(mod.Id, out rel) || rel[0] == "?")
+      rel = infoMod[mod.Id] = ReleaseGithub(mod.Repo, mod.Padrao);
+    string registrada = VersaoModRegistrada(mod);
+    if (registrada != "" && CompararVersao(rel[0], registrada) <= 0)
+      return mod.Nome + " já está na v" + registrada +
+        " (a mais nova); nada rebaixado.";
+    var ports = PortsComMod(mod);
+    if (ports.Count == 0)
+      return mod.Nome + " não está instalado em nenhum port ativo.";
+    long tamanho = 0;
+    if (rel.Length > 5) long.TryParse(rel[5], out tamanho);
+    long livre = Util.EspacoLivre(Caminhos.JogoDir);
+    if (tamanho > 0 && livre >= 0 && livre < tamanho * 2 + 512L * 1048576L)
+      throw new Exception("sem espaço em disco para baixar o " + mod.Nome);
+    string temp = Path.Combine(Path.GetTempPath(),
+      "gta6-mod-" + mod.Id + "-" + rel[0]);
+    if (Directory.Exists(temp)) Directory.Delete(temp, true);
+    Directory.CreateDirectory(temp);
+    try {
+      string pacote = Path.Combine(temp, Path.GetFileName(
+        new Uri(rel[1]).AbsolutePath));
+      BaixarArquivoMod(rel[1], pacote, mod.Nome + " v" + rel[0]);
+      ConferirHashMod(mod, rel, pacote);
+      int ok = 0;
+      if (mod.Tipo == "dll" || mod.Tipo == "swap") {
+        ok = InstalarDllNosPorts(mod, pacote, ports);
+        if (mod.Tipo == "swap") {
+          // 4.0+: a voz da Vicki saiu da DLL p/ o pacote voices; se a
+          // DLL antiga era a grande (voz dentro) e nao ha pack, baixa
+          foreach (string port in ports) {
+            string pastaVozes = Path.Combine(PastaMods(port), "voices");
+            bool temPack = Directory.Exists(pastaVozes) &&
+              Directory.GetFiles(pastaVozes, "*.pack").Length > 0;
+            if (!temPack && new FileInfo(pacote).Length < 10L * 1048576L) {
+              Directory.CreateDirectory(pastaVozes);
+              BaixarArquivoMod(UrlAssetRelease(mod.Repo, rel[0],
+                "vicki.pack"), Path.Combine(pastaVozes, "vicki.pack"),
+                "voz da Vicki (vicki.pack) p/ " + port);
+              Log("Mods: voz da Vicki instalada no " + port + ".");
+            }
+          }
+        }
+      } else if (mod.Tipo == "zipdll") {
+        string dllNova = null;
+        using (var zip = ZipFile.OpenRead(pacote))
+          foreach (var entrada in zip.Entries)
+            if (Path.GetFileName(entrada.FullName).ToLower() ==
+                mod.Arquivo.ToLower()) {
+              dllNova = Path.Combine(temp, mod.Arquivo);
+              entrada.ExtractToFile(dllNova, true);
+            }
+        if (dllNova == null)
+          throw new Exception(mod.Arquivo + " nao veio no pacote oficial");
+        ok = InstalarDllNosPorts(mod, dllNova, ports);
+        // pacote de fotos: so onde ja existe (ele nao quis o pak)
+        var comPak = new List<string>();
+        foreach (string port in ports)
+          if (File.Exists(Path.Combine(PastaMods(port),
+              "local_achievements.pak"))) comPak.Add(port);
+        if (comPak.Count > 0) {
+          string pak = Path.Combine(temp, "local_achievements.pak");
+          BaixarArquivoMod(UrlAssetRelease(mod.Repo, rel[0],
+            "local_achievements.pak"), pak, "pacote de fotos");
+          foreach (string port in comPak)
+            File.Copy(pak, Path.Combine(PastaMods(port),
+              "local_achievements.pak"), true);
+          Log("Mods: pacote de fotos atualizado em " +
+            string.Join(", ", comPak.ToArray()) + ".");
+        }
+      } else if (mod.Tipo == "logos") {
+        string extraido = Path.Combine(temp, "extraido");
+        ZipFile.ExtractToDirectory(pacote, extraido);
+        foreach (string port in ports) {
+          if (Util.JogoAberto())
+            throw new Exception("o jogo abriu no meio; parei no " + port);
+          if (InstalarLogosNoPort(extraido, port, mod)) ok++;
+          else Log("Mods: instalador nao confirmou o Real Car Logos no " +
+            port + " (DLL nao mudou).");
+          Avisar("Real Car Logos no " + port,
+            ok + " de " + ports.Count + " ports prontos.");
+        }
+        if (ok < ports.Count)
+          throw new Exception("Real Car Logos entrou em " + ok + " de " +
+            ports.Count + " ports; veja o log e tente de novo");
+      }
+      Config.Extra["modver:" + mod.Id] = rel[0];
+      try { Config.Salvar(); } catch { }
+      return mod.Nome + " atualizado para v" + rel[0] + " em " + ok +
+        " port(s): " + string.Join(", ", ports.ToArray()) + ".";
+    } finally {
+      try { Directory.Delete(temp, true); } catch { }
+    }
+  }
+  void AtualizarModClique(ModConhecido mod) {
+    if (modsOcupado) return;
+    if (BloqueadoJogoAberto()) return;
+    modsOcupado = true; AtualizarRotulosMods();
+    new Thread(() => {
+      try {
+        if (!modsVerificados) VerificarMods(false);
+        string resumo = AtualizarMod(mod);
+        Log("Mods: " + resumo);
+        Avisar(mod.Nome, resumo);
+      } catch (Exception ex) {
+        Log("Mods: ERRO atualizando " + mod.Nome + " - " +
+          MensagemAmigavel(ex));
+        Avisar(mod.Nome + " falhou", MensagemAmigavel(ex));
+      } finally {
+        modsOcupado = false;
+        AtualizarRotulosMods();
+        if (IsHandleCreated) BeginInvoke(new Action(() =>
+          MostrarMods(portModsAtual)));
+      }
+    }).Start();
+  }
+  void AtualizarTodosModsClique() {
+    if (modsOcupado) return;
+    if (BloqueadoJogoAberto()) return;
+    modsOcupado = true; AtualizarRotulosMods();
+    new Thread(() => {
+      var resumos = new List<string>();
+      try {
+        VerificarMods(false);
+        var fila = new List<ModConhecido>();
+        foreach (var mod in ModsConhecidos)
+          if (ModTemUpdate(mod) && PortsComMod(mod).Count > 0) fila.Add(mod);
+        if (fila.Count == 0) {
+          Avisar("Mods", "Todos os mods conhecidos já estão na " +
+            "versão mais nova.");
+          return;
+        }
+        int prontos = 0;
+        foreach (var mod in fila) {
+          try {
+            string resumo = AtualizarMod(mod);
+            resumos.Add("✓ " + resumo);
+            prontos++;
+            Avisar(mod.Nome + " pronto",
+              prontos + " de " + fila.Count + " mods prontos.");
+          } catch (Exception ex) {
+            resumos.Add("✗ " + mod.Nome + ": " + MensagemAmigavel(ex));
+            Avisar(mod.Nome + " falhou", MensagemAmigavel(ex));
+          }
+          AtualizarRotulosMods();
+        }
+        Avisar("Atualizar todos os mods terminou",
+          prontos + " de " + fila.Count + " prontos.");
+        if (IsHandleCreated) BeginInvoke(new Action(() =>
+          MessageBox.Show(string.Join("\r\n", resumos.ToArray()),
+            "Atualizar todos os mods")));
+      } finally {
+        modsOcupado = false;
+        AtualizarRotulosMods();
+        if (IsHandleCreated) BeginInvoke(new Action(() =>
+          MostrarMods(portModsAtual)));
+      }
+    }).Start();
+  }
+
+  // ----- catalogo de sites de mods -----
+  static readonly string[][] SitesMods = {
+    new[] { "gtavimods.org", "Catálogo grande dos ports (1.400+ mods), com downloads e ordenação",
+      "https://gtavimods.org/en/mods?sort=downloads" },
+    new[] { "LibertyCity", "Arquivo clássico da série, seção GTA 6 com 1.100+ arquivos",
+      "https://libertycity.net/files/gta-6/" },
+    new[] { "PortWatch — Mods", "Mods revisados, link direto p/ o GitHub do autor",
+      "https://portwatch-vi.xyz/mods/" },
+    new[] { "GitHub dos autores", "Fonte oficial da maioria dos mods (releases do autor)",
+      "https://github.com/search?q=gta6+mod&type=repositories" },
+    new[] { "ViceMods6", "Gerenciador e catálogo .vmod p/ os ports",
+      "https://vicemods6.com" },
+    new[] { "GTA VIKI", "Lista de mods com novidades da semana",
+      "https://gtaviki.com/mods/latest" },
+    new[] { "LeonidaMods", "Guias de instalação e catálogo",
+      "https://gta6-leonidamods.com" },
+    new[] { "Nexus Mods (GTA 6)", "Hub oficial aberto, mas ainda sem mods (espera o PC oficial)",
+      "https://next.nexusmods.com/games/gta6" },
+  };
+  Panel painelCatalogoLista;
+  bool catalogoBaixados = true, catalogoCarregado = false;
+  BotaoPilula botaoOrdemRecentes, botaoOrdemBaixados;
+  Label rotuloCatalogoStatus;
+  void AbrirUrl(string url) {
+    try { Process.Start(url); Log("Catalogo: abrindo " + url); }
+    catch (Exception ex) {
+      MessageBox.Show("Nao consegui abrir o navegador: " + ex.Message,
+        "GTA 6 - Ports");
+    }
+  }
+  // lista publica do gtavimods: nome, descricao, downloads reais e link.
+  // Ordenacao e do proprio site (sort=new / sort=downloads).
+  List<string[]> BuscarCatalogoGtaviMods(bool baixados) {
+    string url = "https://gtavimods.org/en/mods?sort=" +
+      (baixados ? "downloads" : "new");
+    ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072;
+    var pedido = (HttpWebRequest)WebRequest.Create(url);
+    pedido.UserAgent = "Mozilla/5.0 GTA6-Ports-Launcher";
+    pedido.Timeout = 25000;
+    pedido.ReadWriteTimeout = 25000;
+    string html;
+    using (var resposta = (HttpWebResponse)pedido.GetResponse())
+    using (var leitor = new StreamReader(resposta.GetResponseStream(),
+        Encoding.UTF8))
+      html = leitor.ReadToEnd();
+    var lista = new List<string[]>();
+    var vistos = new List<string>();
+    var padrao = new Regex(
+      "data-mod=\"([^\"]+)\".*?<h3>(.*?)</h3>.*?" +
+      "<p class=\"card-sum\">(.*?)</p>.*?Downloads:</span>([\\d,]+)",
+      RegexOptions.Singleline);
+    foreach (Match m in padrao.Matches(html)) {
+      string slug = m.Groups[1].Value;
+      if (vistos.Contains(slug)) continue;
+      vistos.Add(slug);
+      string nome = LimparHtml(m.Groups[2].Value);
+      string desc = LimparHtml(m.Groups[3].Value);
+      lista.Add(new[] { nome, desc, m.Groups[4].Value,
+        "https://gtavimods.org/en/mods/" + slug });
+      if (lista.Count >= 30) break;
+    }
+    return lista;
+  }
+  static string LimparHtml(string txt) {
+    txt = Regex.Replace(txt ?? "", "<[^>]+>", " ");
+    txt = txt.Replace("&amp;", "&").Replace("&quot;", "\"")
+      .Replace("&#39;", "'").Replace("&nbsp;", " ");
+    return Regex.Replace(txt, @"\s+", " ").Trim();
+  }
+  void CarregarListaCatalogo() {
+    if (rotuloCatalogoStatus != null)
+      rotuloCatalogoStatus.Text = "Buscando no gtavimods.org (" +
+        (catalogoBaixados ? "mais baixados" : "mais recentes") + ")...";
+    bool baixados = catalogoBaixados;
+    new Thread(() => {
+      try {
+        var lista = BuscarCatalogoGtaviMods(baixados);
+        if (IsHandleCreated) BeginInvoke(new Action(() =>
+          MostrarCatalogoMods(lista, baixados)));
+      } catch (Exception ex) {
+        Log("Catalogo: gtavimods nao respondeu (" +
+          MensagemAmigavel(ex) + ").");
+        if (IsHandleCreated) BeginInvoke(new Action(() => {
+          if (rotuloCatalogoStatus != null)
+            rotuloCatalogoStatus.Text =
+              "gtavimods.org não respondeu agora; os sites ao lado abrem no navegador.";
+        }));
+      }
+    }).Start();
+  }
+  void MostrarCatalogoMods(List<string[]> lista, bool baixados) {
+    if (painelCatalogoLista == null) return;
+    painelCatalogoLista.Controls.Clear();
+    if (rotuloCatalogoStatus != null)
+      rotuloCatalogoStatus.Text = "gtavimods.org · " +
+        (baixados ? "mais baixados" : "mais recentes") + " · " +
+        lista.Count + " mods (downloads reais do site; clique abre a página)";
+    int y = 10;
+    foreach (string[] item in lista) {
+      string[] copia = item;
+      var linha = new Panel();
+      linha.Location = new Point(10, y);
+      linha.Size = new Size(486, 52);
+      linha.BackColor = Color.FromArgb(20, 20, 27);
+      painelCatalogoLista.Controls.Add(linha);
+      string nomeCurto = copia[0].Length > 44
+        ? copia[0].Substring(0, 44) + "…" : copia[0];
+      Rotulo(linha, nomeCurto, 12, 4, 10.5f, true, Tema.Texto);
+      Rotulo(linha, "⬇ " + copia[2] + " downloads", 12, 28, 9, true,
+        Tema.Dourado);
+      var abrir = new BotaoPilula();
+      abrir.Text = "Abrir";
+      abrir.CorFundo = Tema.Roxo;
+      abrir.Size = new Size(84, 36);
+      abrir.Location = new Point(390, 8);
+      abrir.Click += (s, e) => AbrirUrl(copia[3]);
+      linha.Controls.Add(abrir);
+      y += 60;
+    }
+    AplicarEscala();
+  }
+  void AlternarOrdemCatalogo(bool baixados) {
+    catalogoBaixados = baixados;
+    if (botaoOrdemRecentes != null) {
+      botaoOrdemRecentes.Apagado = baixados;
+      botaoOrdemRecentes.Invalidate();
+    }
+    if (botaoOrdemBaixados != null) {
+      botaoOrdemBaixados.Apagado = !baixados;
+      botaoOrdemBaixados.Invalidate();
+    }
+    CarregarListaCatalogo();
+  }
+
 
   // ---------- layout responsivo ----------
   // Nada de ampliar o desenho de 1280x800 e centralizar: o conteudo
@@ -6972,6 +7685,70 @@ class Launcher : Form {
         return;
       }
     }
+    // print isolado da aba Mods (--v133-print=<vista>): desenha a
+    // janela num bitmap sem mostrar na tela (conferencia de layout)
+    foreach (string a in Environment.GetCommandLineArgs()) {
+      if (!a.StartsWith("--v133-print=")) continue;
+      try {
+        Config.Carregar();
+        var launcherPrint = new Launcher();
+        launcherPrint.ClientSize = new Size(1280, 800);
+        launcherPrint.MostrarPagina(5);
+        launcherPrint.Show();
+        for (int i = 0; i < 90; i++) {
+          Application.DoEvents();
+          Thread.Sleep(100);
+        }
+        using (var bmp = new Bitmap(1280, 800)) {
+          launcherPrint.DrawToBitmap(bmp, new Rectangle(0, 0, 1280, 800));
+          bmp.Save(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,
+            "v133-print-" + a.Substring(13) + ".png"),
+            System.Drawing.Imaging.ImageFormat.Png);
+        }
+        launcherPrint.Close();
+      } catch (Exception ex) {
+        try { File.WriteAllText(Path.Combine(
+          AppDomain.CurrentDomain.BaseDirectory, "erro-teste.txt"),
+          ex.ToString()); } catch { }
+      }
+      return;
+    }
+    // teste sem janela da v1.3.3 (--v133-texto): atualizador de mods
+    // (fontes oficiais, ports com cada mod) e catalogo gtavimods nas
+    // duas ordens, gravando v133-teste.txt sem abrir janela nem
+    // baixar/instalar mod nenhum.
+    foreach (string a in Environment.GetCommandLineArgs()) {
+      if (a != "--v133-texto") continue;
+      var sb133 = new StringBuilder();
+      try {
+        Config.Carregar();
+        var launcher133 = new Launcher();
+        launcher133.VerificarMods(false);
+        foreach (var mod in ModsConhecidos)
+          sb133.AppendLine(mod.Nome + ": " +
+            launcher133.TextoStatusMod(mod) + " | update=" +
+            launcher133.ModTemUpdate(mod));
+        foreach (bool baixados in new[] { true, false }) {
+          var lista = launcher133.BuscarCatalogoGtaviMods(baixados);
+          sb133.AppendLine("catalogo " +
+            (baixados ? "mais baixados" : "mais recentes") + ": " +
+            lista.Count + " mods");
+          for (int n = 0; n < Math.Min(5, lista.Count); n++)
+            sb133.AppendLine("  " + lista[n][0] + " | downloads " +
+              lista[n][2] + " | " + lista[n][3]);
+        }
+        sb133.AppendLine("sites no catalogo: " + SitesMods.Length);
+        sb133.AppendLine("PRONTO v133");
+      } catch (Exception ex) {
+        sb133.AppendLine("ERRO: " + ex);
+      }
+      try {
+        File.WriteAllText(Path.Combine(
+          AppDomain.CurrentDomain.BaseDirectory, "v133-teste.txt"),
+          sb133.ToString(), new UTF8Encoding(false));
+      } catch { }
+      return;
+    }
     // teste sem janela da v1.3.2 (--v132-texto): FPS do WingVIn
     // lido do log real (speed_log), historico e engasgos.
     foreach (string a in Environment.GetCommandLineArgs()) {
@@ -7056,7 +7833,7 @@ class Launcher : Form {
       try {
         Config.Carregar();
         var launcherTeste = new Launcher();
-        launcherTeste.CarregarCatalogo();
+        launcherTeste.CarregarCatalogoMods();
         sbTeste.AppendLine("catalogo: " + launcherTeste.catalogoOrigem +
           " (" + launcherTeste.catalogoFontes.Count + " ports)");
         File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,
