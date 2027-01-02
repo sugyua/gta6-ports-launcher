@@ -1,4 +1,9 @@
-﻿// GTA 6 - Ports: launcher proprio do Marcio (versao 1.3.1)
+﻿// GTA 6 - Ports: launcher proprio do Marcio (versao 1.3.2)
+// v1.3.2 (02/01/2027, relato dele): FPS do WingVIn nao contava -
+// o launcher procurava logs\\play.log(.err), mas o WingVIn grava
+// logs\\<sessao>.log com linhas speed_log (sem draws). Le o log
+// real (fallback play.log), engasgos pelo frames ms e carimba a
+// versao da sessao pelo VERSION.txt anterior a ela.
 // v1.3.1 (01/01/2027, pedido dele 18:18): progresso do save no
 // launcher (% de conclusao total + missao, lidos do cabecalho do
 // save; o % so da historia fica na parte cifrada e nao e exposto)
@@ -35,15 +40,15 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("GTA 6 - Ports")]
 [assembly: AssemblyProduct("GTA 6 - Ports Launcher")]
 [assembly: AssemblyDescription("Launcher dos ports comunitarios do GTA 6 no Windows")]
-[assembly: AssemblyVersion("1.3.1.0")]
-[assembly: AssemblyFileVersion("1.3.1.0")]
+[assembly: AssemblyVersion("1.3.2.0")]
+[assembly: AssemblyFileVersion("1.3.2.0")]
 
 // Versao do proprio launcher (27/12/2026, pedido do Marcio p/ o primo
 // sempre ter a mesma versao que ele): subir aqui a cada release nova
 // no GitHub, com a tag v<versao> e os assets GTA6-Ports.exe +
 // GTA6-Ports.exe.sha256. Sem isso o auto-update nao enxerga a nova.
 static class VersaoLauncher {
-  public const string Atual = "1.3.1";
+  public const string Atual = "1.3.2";
   public const string Repo = "sugyua/gta6-ports-launcher";
   // so p/ teste do auto-update (--versao-simulada=0.9.0): finge ser
   // uma versao antiga p/ a verificacao achar a release nova de verdade
@@ -368,8 +373,13 @@ static class Util {
         string linha = Regex.Replace(linhaBruta, "\x1b\\[[0-9;]*m", "");
         var m = Regex.Match(linha,
           @"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})[^\n]*?([\d.]+) fps,[^\n]*?(\d+) draws");
-        if (!m.Success) continue;
-        if (int.Parse(m.Groups[3].Value) <= 3000) continue;
+        if (!m.Success) {
+          // WingVIn/PengVIn: "speed_log: speed: X fps, 1% low Y,
+          // frames Z ms" a cada ~30 s, sem draws - mediana da sessao
+          m = Regex.Match(linha,
+            @"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})[^\n]*?speed_log: speed: ([\d.]+) fps,");
+          if (!m.Success) continue;
+        } else if (int.Parse(m.Groups[3].Value) <= 3000) continue;
         DateTime quando;
         if (!DateTime.TryParse(m.Groups[1].Value,
             System.Globalization.CultureInfo.InvariantCulture,
@@ -414,7 +424,18 @@ static class Util {
         if (!linhaBruta.Contains(" fps,")) continue;
         string linha = Regex.Replace(linhaBruta, "\x1b\\[[0-9;]*m", "");
         var m = Regex.Match(linha, @"([\d.]+) fps,\s*([\d.]+) ms/frame[^\n]*?(\d+) draws");
-        if (!m.Success) continue;
+        if (!m.Success) {
+          // WingVIn: quadro medio vem em "frames Z ms"
+          m = Regex.Match(linha,
+            @"speed_log: speed: [\d.]+ fps,[^\n]*?frames ([\d.]+) ms");
+          if (!m.Success) continue;
+          double msW;
+          if (double.TryParse(m.Groups[1].Value,
+              System.Globalization.NumberStyles.Float,
+              System.Globalization.CultureInfo.InvariantCulture, out msW))
+            atual.Add(msW);
+          continue;
+        }
         if (int.Parse(m.Groups[3].Value) <= 3000) continue;
         double ms;
         if (double.TryParse(m.Groups[2].Value,
@@ -466,6 +487,10 @@ static class Util {
           if (draws > 3000) valores.Add(double.Parse(m.Groups[1].Value,
             System.Globalization.CultureInfo.InvariantCulture));
         }
+        foreach (Match m in Regex.Matches(seg,
+            @"speed_log: speed: ([\d.]+) fps,"))
+          valores.Add(double.Parse(m.Groups[1].Value,
+            System.Globalization.CultureInfo.InvariantCulture));
         if (valores.Count >= 5) {
           valores.Sort();
           return valores[valores.Count / 2];
@@ -1744,9 +1769,22 @@ class Launcher : Form {
     if (nome == "Suspect") return new[] {
       Caminhos.LocalAppData + @"\Suspect\logs\play.log.err",
       Caminhos.LocalAppData + @"\Suspect\logs\play.log" };
-    if (nome == "WingVIn") return new[] {
-      Caminhos.WingVInDir + @"\logs\play.log.err",
-      Caminhos.WingVInDir + @"\logs\play.log" };
+    if (nome == "WingVIn") {
+      // real: logs\<aaaammdd-hhmmss>-<pid>.log (speed_log); o
+      // play.log(.err) presumido nunca existiu - era o bug do card
+      // "sem medicao ainda" mesmo depois de jogar horas (02/01)
+      var listaW = new List<string>();
+      try {
+        var logsW = Directory.GetFiles(
+          Caminhos.WingVInDir + @"\logs", "*.log");
+        Array.Sort(logsW, (x, y) =>
+          File.GetLastWriteTime(y).CompareTo(File.GetLastWriteTime(x)));
+        listaW.AddRange(logsW);
+      } catch { }
+      listaW.Add(Caminhos.WingVInDir + @"\logs\play.log.err");
+      listaW.Add(Caminhos.WingVInDir + @"\logs\play.log");
+      return listaW.ToArray();
+    }
     if (nome == "mandy") return new[] {
       Caminhos.LocalAppData + @"\Leonida\logs\play.log.err",
       Caminhos.LocalAppData + @"\Leonida\logs\play.log" };
@@ -1776,6 +1814,27 @@ class Launcher : Form {
             porData[ses[0]] = new[] { ses[0], ses[1],
               existente != null ? existente[2] : "?" };
         }
+      }
+      if (nome == "WingVIn") {
+        // sessao descoberta depois (log so passou a ser lido na
+        // v1.3.2): se comecou depois do VERSION.txt atual, foi
+        // jogada nesta versao - carimba em vez de ficar "?"
+        try {
+          string arqVer = Caminhos.WingVInDir + @"\VERSION.txt";
+          if (File.Exists(arqVer)) {
+            DateTime desde = File.GetLastWriteTime(arqVer).AddMinutes(-2);
+            string verAtual = VersaoWingVIn();
+            foreach (string[] ses in porData.Values) {
+              DateTime quandoSes;
+              if (ses[2] == "?" && verAtual != "?" &&
+                  DateTime.TryParseExact(ses[0], "yyyy-MM-dd HH:mm",
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None, out quandoSes) &&
+                  quandoSes >= desde)
+                ses[2] = verAtual;
+            }
+          }
+        } catch { }
       }
       var lista = new List<string[]>(porData.Values);
       lista.Sort((a, b) => string.Compare(a[0], b[0], StringComparison.Ordinal));
@@ -6912,6 +6971,36 @@ class Launcher : Form {
         }
         return;
       }
+    }
+    // teste sem janela da v1.3.2 (--v132-texto): FPS do WingVIn
+    // lido do log real (speed_log), historico e engasgos.
+    foreach (string a in Environment.GetCommandLineArgs()) {
+      if (a != "--v132-texto") continue;
+      var sb132 = new StringBuilder();
+      try {
+        Config.Carregar();
+        var launcher132 = new Launcher();
+        launcher132.RegistrarHistorico();
+        foreach (string logW in LogsDoPort("WingVIn")) {
+          sb132.AppendLine("log: " + logW + " existe=" + File.Exists(logW));
+          foreach (string[] ses in Util.FpsSessoes(logW))
+            sb132.AppendLine("sessao: " + string.Join("|", ses));
+        }
+        sb132.AppendLine("hist:WingVIn=" +
+          Config.ExtraDe("hist:WingVIn", ""));
+        sb132.AppendLine("fpsver:WingVIn=" +
+          Config.ExtraDe("fpsver:WingVIn", ""));
+        sb132.AppendLine("engasgos: " + launcher132.TextoEngasgos("WingVIn"));
+        sb132.AppendLine("versao WingVIn: " + launcher132.VersaoWingVIn());
+      } catch (Exception ex) {
+        sb132.AppendLine("ERRO: " + ex.Message);
+      }
+      try {
+        File.WriteAllText(Path.Combine(
+          AppDomain.CurrentDomain.BaseDirectory, "v132-teste.txt"),
+          sb132.ToString(), new UTF8Encoding(false));
+      } catch { }
+      return;
     }
     // teste sem janela da v1.3.1 (--v131-texto): progresso do save
     // e assinaturas (falso conflito) gravando v131-teste.txt.
